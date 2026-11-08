@@ -60,14 +60,25 @@ def check(name, cond):
 def main():
     results = []
 
+    evidence = hasattr(agent, "gather_evidence")  # leftover searches after answering, for citations only
+
     tools = ScriptedTools([DECOMPOSITION, "Suzy Amis"])
     out = agent.run(QUESTION, tools)
-    results.append(check("answers after search 2", out["answer"] == "Suzy Amis" and len(tools.queries) == 2))
+    results.append(check("answers after search 2", out["answer"] == "Suzy Amis" and len(tools.prompts) == 2
+                         and len(tools.queries) == (4 if evidence else 2)))
     results.append(check("search 2 = bridge + step 2", tools.queries[1] == "James Cameron Who is the spouse of James Cameron?"))
+    if evidence:
+        results.append(check("leftover searches = bridge + question, step 1",
+                             tools.queries[2:] == [f"James Cameron {QUESTION}", "Who directed Titanic?"]))
+
+    tools = ScriptedTools([DECOMPOSITION, "Suzy Amis"], max_search=3)
+    out = agent.run(QUESTION, tools)
+    results.append(check("search budget respected", out["answer"] == "Suzy Amis" and len(tools.queries) <= 3))
 
     tools = ScriptedTools([DECOMPOSITION, "unknown", "unknown", "None"])
     out = agent.run(QUESTION, tools)
-    results.append(check("three searches when unknown", len(tools.queries) == 3))
+    results.append(check("three searches when unknown", len(tools.prompts) == 4
+                         and len(tools.queries) == (4 if evidence else 3)))
     results.append(check("search 3 = bridge + question", tools.queries[2] == f"James Cameron {QUESTION}"))
     results.append(check("refusal replaced by bridge", out["answer"] == "James Cameron"))
 
@@ -88,7 +99,8 @@ def main():
         out = agent.run(QUESTION, tools)
         results.append(check("suspicious bridge: step 1 searched", tools.queries[1] == "Who directed Titanic?"))
         results.append(check("suspicious bridge: feedback in 2nd decomposition", 'is not "Titanic"' in tools.prompts[1]))
-        results.append(check("suspicious bridge: recovers", out["answer"] == "Suzy Amis" and len(tools.queries) == 3))
+        results.append(check("suspicious bridge: recovers", out["answer"] == "Suzy Amis"
+                             and tools.queries[2] == "James Cameron Who is the spouse of James Cameron?"))
     print("ALL PASSED" if all(results) else "SOME CHECKS FAILED")
     sys.exit(0 if all(results) else 1)
 

@@ -13,7 +13,7 @@ Strategy (every question is two-hop: question -> bridge entity -> answer):
     search 3   bridge entity + the original question, then answer again (best guess allowed this time)
 
 Citations are picked without the LLM: the paragraph that names the bridge entity (hop 1) and the one that
-contains the answer (hop 2).
+contains the answer (hop 2). Leftover searches widen the candidates once the answer is fixed.
 """
 
 import re
@@ -39,6 +39,7 @@ class Notes:
         self.queries: list[str] = []
         self.thoughts: list[str] = []
         self.bridge = ""  # the intermediate entity, once found
+        self.step1 = ""   # the first hop as a standalone question
         self.step2 = ""   # the second hop as a standalone question, with the bridge filled in
         self.answer = ""  # an answer found by should_stop, reused by answer()
         self.rechecked = False  # the bridge was rejected once and searched for again
@@ -169,13 +170,12 @@ def next_query(question: str, notes: Notes, tools) -> str:
         steps = {k.lower(): v for k, v in STEP_LINE.findall(out)}
         top = notes.results[0][0].title if notes.results and notes.results[0] else ""
         notes.bridge = clean_answer(steps.get("entity", "")) or top
-        notes.step2 = steps.get("step 2", "")
-        notes.thoughts.append(f"{steps.get('step 1', 'Step 1')} -> {notes.bridge}")
-        step1 = steps.get("step 1", "")
+        notes.step1, notes.step2 = steps.get("step 1", ""), steps.get("step 2", "")
+        notes.thoughts.append(f"{notes.step1 or 'Step 1'} -> {notes.bridge}")
         suspicious = is_unknown(notes.bridge) or mentions_name(question, notes.bridge)
-        if suspicious and not notes.rechecked and step1 and step1 not in notes.queries:
+        if suspicious and not notes.rechecked and notes.step1 and notes.step1 not in notes.queries:
             notes.rechecked, notes.rejected, notes.bridge = True, notes.bridge, ""
-            return step1
+            return notes.step1
     return follow_ups(question, notes)[0]
 
 
@@ -247,6 +247,23 @@ def pick_citations(notes: Notes, answer_text: str, question: str) -> list[str]:
     return [hop1.doc_id, hop2.doc_id]
 
 
+def gather_evidence(question: str, notes: Notes, tools) -> None:
+    """Spend leftover searches (they cost no LLM tokens) on queries that re-find the hop-1 paragraph, giving
+    pick_citations more candidates. Runs once the answer is fixed, so these results never reach a prompt."""
+    if not notes.bridge:
+        return
+    try:
+        for query in (f"{notes.bridge} {question}", notes.step1):
+            left = tools.budget_left()
+            if left["search_calls"] == 0 or left["seconds"] < 5:
+                return
+            if query and query not in notes.queries:
+                notes.queries.append(query)
+                notes.add(tools.search(query, k=SEARCH_K))
+    except BudgetExhausted:
+        pass
+
+
 def answer(question: str, notes: Notes, tools) -> dict:
     """Reuse the answer should_stop found, otherwise make a final best-guess call; cite one paragraph per hop.
     A refusal always scores 0, so it is replaced by the bridge entity, which is sometimes right."""
@@ -255,6 +272,7 @@ def answer(question: str, notes: Notes, tools) -> dict:
     )
     if is_unknown(final) and notes.bridge:
         final = notes.bridge
+    gather_evidence(question, notes, tools)
     return {"answer": final, "citations": pick_citations(notes, final, question)}
 
 
