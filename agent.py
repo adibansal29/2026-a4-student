@@ -8,9 +8,9 @@ Strategy (every question is two-hop: question -> bridge entity -> answer):
 
     search 1   the question itself (finds the hop-1 paragraph most of the time)
     LLM        decompose: name the bridge entity and write the second hop as a standalone question
-    search 2   bridge entity + question (finds both gold paragraphs more often than any other single query)
+    search 2   bridge entity + standalone second hop (the best hop-2 query once search 1 has found hop 1)
     LLM        try to answer; the prompt allows "unknown", which is the signal to keep searching
-    search 3   the standalone second-hop question, then answer again (best guess allowed this time)
+    search 3   bridge entity + the original question, then answer again (best guess allowed this time)
 
 Citations are picked without the LLM: the paragraph that names the bridge entity (hop 1) and the one that
 contains the answer (hop 2).
@@ -105,7 +105,7 @@ def clean_answer(text: str) -> str:
 
 
 REFUSAL = re.compile(
-    r"\bunknown\b|not (mentioned|provided|specified|stated|given)|no information|cannot be determined|"
+    r"\bunknown\b|^\s*none\b|not (mentioned|provided|specified|stated|given)|no information|cannot be determined|"
     r"does not (say|mention|specify|state)",
     re.I,
 )
@@ -148,17 +148,23 @@ Reply in exactly the format of the example (Step 1, Entity, Step 2) and nothing 
 STEP_LINE = re.compile(r"^\s*(step 1|entity|step 2)\s*:\s*(.+?)\s*$", re.I | re.M)
 
 
+def follow_ups(question: str, notes: Notes) -> list[str]:
+    """Second-hop queries not tried yet, best first: the bridge with the standalone second step, then the
+    bridge with the original question (which also re-finds the hop-1 paragraph)."""
+    candidates = [f"{notes.bridge} {notes.step2}" if notes.step2 else "", f"{notes.bridge} {question}"]
+    return [q for q in candidates if q.strip() and q not in notes.queries]
+
+
 def next_query(question: str, notes: Notes, tools) -> str:
-    """After the first search, ask the LLM for the bridge entity and search for it together with the
-    question. If that still did not give an answer, search the second hop phrased as its own question."""
+    """After the first search, ask the LLM for the bridge entity and the second step; then work through the
+    second-hop queries in follow_ups()."""
     if not notes.bridge:
         steps = {k.lower(): v for k, v in STEP_LINE.findall(ask(tools, DECOMPOSE_PROMPT, notes, 96, question=question))}
         top = notes.results[0][0].title if notes.results and notes.results[0] else ""
         notes.bridge = clean_answer(steps.get("entity", "")) or top
         notes.step2 = steps.get("step 2", "")
         notes.thoughts.append(f"{steps.get('step 1', 'Step 1')} -> {notes.bridge}")
-        return f"{notes.bridge} {question}"
-    return notes.step2
+    return follow_ups(question, notes)[0]
 
 
 # ======================================================================================================
@@ -178,7 +184,7 @@ def should_stop(question: str, notes: Notes, tools) -> bool:
     if not is_unknown(attempt):
         notes.answer = attempt
         return True
-    return not notes.step2 or notes.step2 in notes.queries
+    return not follow_ups(question, notes)
 
 
 # ======================================================================================================
@@ -229,10 +235,13 @@ def pick_citations(notes: Notes, answer_text: str, question: str) -> list[str]:
 
 
 def answer(question: str, notes: Notes, tools) -> dict:
-    """Reuse the answer should_stop found, otherwise make a final best-guess call; cite one paragraph per hop."""
+    """Reuse the answer should_stop found, otherwise make a final best-guess call; cite one paragraph per hop.
+    A refusal always scores 0, so it is replaced by the bridge entity, which is sometimes right."""
     final = notes.answer or clean_answer(
         ask(tools, ANSWER_PROMPT, notes, 32, question=question, rule=GUESS_RULE, hint=hint(notes))
     )
+    if is_unknown(final) and notes.bridge:
+        final = notes.bridge
     return {"answer": final, "citations": pick_citations(notes, final, question)}
 
 

@@ -1,0 +1,84 @@
+"""Offline checks of agent.py's control flow with scripted tools (no index, no LLM server).
+
+  python scripts/test_agent_paths.py
+"""
+
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+import agent  # noqa: E402
+from a4 import BudgetExhausted, Passage, PromptTooLong  # noqa: E402
+
+QUESTION = "Who is the spouse of the director of Titanic?"
+DECOMPOSITION = "Step 1: Who directed Titanic?\nEntity: James Cameron\nStep 2: Who is the spouse of James Cameron?"
+
+
+class ScriptedTools:
+    """Returns canned LLM outputs in order; search returns two passages per query; enforces the real limits."""
+
+    def __init__(self, llm_outputs, too_long_first=False, max_llm=6, max_search=5):
+        self.outputs = list(llm_outputs)
+        self.too_long_first = too_long_first
+        self.max_llm, self.max_search = max_llm, max_search
+        self.queries, self.prompts = [], []
+
+    def search(self, query, k=5):
+        if len(self.queries) >= self.max_search:
+            raise BudgetExhausted("search")
+        self.queries.append(query)
+        n = len(self.queries)
+        return [Passage(f"P{n}a", "Titanic (1997 film)", "Titanic was directed by James Cameron."),
+                Passage(f"P{n}b", "James Cameron", "James Cameron married Suzy Amis in 2000.")][:k]
+
+    def llm(self, prompt, max_tokens=256):
+        if self.too_long_first:
+            self.too_long_first = False
+            raise PromptTooLong("too long")
+        if len(self.prompts) >= self.max_llm:
+            raise BudgetExhausted("llm")
+        self.prompts.append(prompt)
+        return self.outputs.pop(0) if self.outputs else "unknown"
+
+    def budget_left(self):
+        return {"search_calls": self.max_search - len(self.queries), "llm_calls": self.max_llm - len(self.prompts),
+                "seconds": 60.0}
+
+
+def check(name, cond):
+    print(f"{'ok  ' if cond else 'FAIL'} {name}")
+    return cond
+
+
+def main():
+    results = []
+
+    tools = ScriptedTools([DECOMPOSITION, "Suzy Amis"])
+    out = agent.run(QUESTION, tools)
+    results.append(check("answers after search 2", out["answer"] == "Suzy Amis" and len(tools.queries) == 2))
+    results.append(check("search 2 = bridge + step 2", tools.queries[1] == "James Cameron Who is the spouse of James Cameron?"))
+
+    tools = ScriptedTools([DECOMPOSITION, "unknown", "unknown", "None"])
+    out = agent.run(QUESTION, tools)
+    results.append(check("three searches when unknown", len(tools.queries) == 3))
+    results.append(check("search 3 = bridge + question", tools.queries[2] == f"James Cameron {QUESTION}"))
+    results.append(check("refusal replaced by bridge", out["answer"] == "James Cameron"))
+
+    tools = ScriptedTools([DECOMPOSITION, "Suzy Amis"], too_long_first=True)
+    out = agent.run(QUESTION, tools)
+    results.append(check("PromptTooLong retried", out["answer"] == "Suzy Amis"))
+
+    tools = ScriptedTools([DECOMPOSITION], max_llm=1)
+    out = agent.run(QUESTION, tools)
+    results.append(check("LLM budget exhausted: well-formed output",
+                         isinstance(out["answer"], str) and all(isinstance(c, str) for c in out["citations"])))
+
+    results.append(check("at most 3 citations", len(out["citations"]) <= 3))
+    print("ALL PASSED" if all(results) else "SOME CHECKS FAILED")
+    sys.exit(0 if all(results) else 1)
+
+
+if __name__ == "__main__":
+    main()
