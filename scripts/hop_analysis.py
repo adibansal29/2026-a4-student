@@ -3,8 +3,7 @@ recall in the retrieved set, and how many hops were used.
 
   python scripts/hop_analysis.py runs/v1-iterative
 
-The predicted bridge is read from the trace: it is the prefix that the second search query adds to the
-question (agent.py searches "<bridge> <question>").
+The predicted bridge is read from the trace (the decomposition's Entity line; see trace_utils.bridge).
 """
 
 import os
@@ -16,6 +15,7 @@ sys.path.insert(0, ROOT)
 
 from a4.data import read_jsonl  # noqa: E402
 from a4.evaluate import answer_scores, normalize_answer  # noqa: E402
+from trace_utils import bridge as trace_bridge  # noqa: E402
 
 
 def same_entity(pred: str, gold: str) -> bool:
@@ -30,13 +30,14 @@ def main(run_dir: str):
     for t in read_jsonl(os.path.join(run_dir, "traces.jsonl")):
         g, p = gold[t["id"]], preds[t["id"]]
         searches = [c for c in t["calls"] if c["type"] == "search"]
-        bridge = searches[1]["query"][: -len(g["question"])].strip() if len(searches) > 1 else ""
+        bridge = trace_bridge(t, g["question"])
         retrieved = {d for c in searches for d in c["doc_ids"]}
         _, f1 = answer_scores(p["answer"], [g["answer"]] + g.get("answer_aliases", []))
         rows.append({
             "bridge_ok": same_entity(bridge, g["decomposition"][0]["answer"]),
             "f1": f1,
-            "answer_is_bridge": same_entity(p["answer"], bridge),
+            "answer_is_bridge": bool(normalize_answer(p["answer"]))
+            and f" {normalize_answer(p['answer'])} " in f" {normalize_answer(bridge)} ",
             "gold_retrieved": len(retrieved & set(g["supporting_doc_ids"])),
             "searches": len(searches),
         })
@@ -50,7 +51,7 @@ def main(run_dir: str):
     print(f"bridge matches gold                 {pct(len(ok))}")
     print(f"answer F1 | bridge right            {mean([r['f1'] for r in ok]):.3f}  ({len(ok)} q)")
     print(f"answer F1 | bridge wrong            {mean([r['f1'] for r in bad]):.3f}  ({len(bad)} q)")
-    print(f"answer repeats the bridge           {pct(sum(r['answer_is_bridge'] for r in rows))}")
+    print(f"answer is (part of) the bridge      {pct(sum(r['answer_is_bridge'] for r in rows))}")
     print(f"gold paragraphs retrieved (0/1/2)   {dict(sorted(Counter(r['gold_retrieved'] for r in rows).items()))}")
     print(f"searches used                       {dict(sorted(Counter(r['searches'] for r in rows).items()))}")
     both = [r for r in rows if r["gold_retrieved"] == 2]

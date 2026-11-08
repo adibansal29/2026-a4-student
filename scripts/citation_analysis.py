@@ -13,6 +13,7 @@ sys.path.insert(0, ROOT)
 
 from a4.data import Corpus, read_jsonl  # noqa: E402
 from a4.evaluate import answer_scores, normalize_answer  # noqa: E402
+from trace_utils import bridge as trace_bridge  # noqa: E402
 
 
 def mentions(text: str, phrase: str) -> bool:
@@ -32,7 +33,7 @@ def main(run_dir: str):
     for t in read_jsonl(os.path.join(run_dir, "traces.jsonl")):
         g, p, h = gold[t["id"]], preds[t["id"]], hops[t["id"]]
         searches = [c for c in t["calls"] if c["type"] == "search"]
-        bridge = searches[1]["query"][: -len(g["question"])].strip() if len(searches) > 1 else ""
+        bridge = trace_bridge(t, g["question"])
         _, f1 = answer_scores(p["answer"], [g["answer"]] + g.get("answer_aliases", []))
         if normalize_answer(p["answer"]) and f" {normalize_answer(p['answer'])} " in f" {normalize_answer(bridge)} ":
             repeat_f1.append(f1)

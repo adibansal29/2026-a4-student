@@ -10,7 +10,6 @@ Hop labels come from runs/analysis/retrieval.jsonl (written by retrieval_analysi
 """
 
 import os
-import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -18,8 +17,8 @@ sys.path.insert(0, ROOT)
 
 import agent  # noqa: E402
 from a4.data import SearchEngine, read_jsonl  # noqa: E402
+from trace_utils import bridge, calls, decomposition  # noqa: E402
 
-STEP2 = re.compile(r"^\s*step 2\s*:\s*(.+?)\s*$", re.I | re.M)
 BUDGETS = (2000, 3000, 4000, 5000, 6000, 8000)
 
 
@@ -31,13 +30,9 @@ def main(run_dir: str):
     cases = []
     for t in read_jsonl(os.path.join(run_dir, "traces.jsonl")):
         g = gold[t["id"]]
-        searches = [c for c in t["calls"] if c["type"] == "search"]
-        llm = [c for c in t["calls"] if c["type"] == "llm"]
-        if len(searches) < 2 or not llm:
+        if len(calls(t, "search")) < 2 or not calls(t, "llm"):
             continue
-        m = STEP2.search(llm[0]["output"])
-        cases.append((g["question"], searches[1]["query"][: -len(g["question"])].strip(), m.group(1) if m else "",
-                      hops[t["id"]]))
+        cases.append((g["question"], bridge(t, g["question"]), decomposition(t).get("step 2", ""), hops[t["id"]]))
 
     def queries(q, bridge, step2):
         return {"bridge + question": f"{bridge} {q}", "step2": step2 or q, "bridge + step2": f"{bridge} {step2}",

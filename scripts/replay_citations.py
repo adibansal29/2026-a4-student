@@ -13,6 +13,7 @@ sys.path.insert(0, ROOT)
 
 import agent  # noqa: E402
 from a4.data import Corpus, read_jsonl  # noqa: E402
+from trace_utils import bridge as trace_bridge  # noqa: E402
 from a4.evaluate import evidence_f1  # noqa: E402
 
 
@@ -27,7 +28,7 @@ def main(run_dir: str):
         notes = agent.Notes()
         for c in searches:
             notes.add([corpus.passage(corpus.index_of[d]) for d in c["doc_ids"]])
-        notes.bridge = searches[1]["query"][: -len(g["question"])].strip() if len(searches) > 1 else ""
+        notes.bridge = trace_bridge(t, g["question"])
         bridge_refusals += agent.is_unknown(notes.bridge)
         old.append(evidence_f1(p["citations"], g["supporting_doc_ids"]))
         new.append(evidence_f1(agent.pick_citations(notes, p["answer"], g["question"]), g["supporting_doc_ids"]))

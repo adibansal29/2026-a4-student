@@ -15,6 +15,7 @@ sys.path.insert(0, ROOT)
 
 import agent  # noqa: E402
 from a4.data import Corpus, read_jsonl  # noqa: E402
+from trace_utils import bridge as trace_bridge  # noqa: E402
 from a4.evaluate import answer_scores  # noqa: E402
 
 REFUSAL = re.compile(agent.REFUSAL.pattern + r"|^\s*none\b", re.I)
@@ -54,7 +55,7 @@ def main(run_dir: str):
     for t in read_jsonl(os.path.join(run_dir, "traces.jsonl")):
         g = gold[t["id"]]
         searches = [c for c in t["calls"] if c["type"] == "search"]
-        bridge = searches[1]["query"][: -len(g["question"])].strip() if len(searches) > 1 else ""
+        bridge = trace_bridge(t, g["question"])
         last = searches[-1]["doc_ids"] if searches else []
         ctx = {"bridge": bridge, "last_title": corpus.titles[corpus.index_of[last[0]]] if last else ""}
         items.append((preds[t["id"]]["answer"], [g["answer"]] + g.get("answer_aliases", []), ctx))

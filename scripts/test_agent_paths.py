@@ -1,16 +1,21 @@
-"""Offline checks of agent.py's control flow with scripted tools (no index, no LLM server).
+"""Offline checks of an agent's control flow with scripted tools (no index, no LLM server).
 
-  python scripts/test_agent_paths.py
+  python scripts/test_agent_paths.py [path/to/agent.py]      # default: agent.py
 """
 
+import importlib.util
 import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-import agent  # noqa: E402
 from a4 import BudgetExhausted, Passage, PromptTooLong  # noqa: E402
+
+_path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "agent.py")
+_spec = importlib.util.spec_from_file_location("agent_under_test", _path)
+agent = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(agent)
 
 QUESTION = "Who is the spouse of the director of Titanic?"
 DECOMPOSITION = "Step 1: Who directed Titanic?\nEntity: James Cameron\nStep 2: Who is the spouse of James Cameron?"
@@ -76,6 +81,14 @@ def main():
                          isinstance(out["answer"], str) and all(isinstance(c, str) for c in out["citations"])))
 
     results.append(check("at most 3 citations", len(out["citations"]) <= 3))
+
+    if hasattr(agent.Notes(), "rechecked"):
+        bad = "Step 1: Who directed Titanic?\nEntity: Titanic\nStep 2: Who is the spouse of Titanic?"
+        tools = ScriptedTools([bad, DECOMPOSITION, "Suzy Amis"])
+        out = agent.run(QUESTION, tools)
+        results.append(check("suspicious bridge: step 1 searched", tools.queries[1] == "Who directed Titanic?"))
+        results.append(check("suspicious bridge: feedback in 2nd decomposition", 'is not "Titanic"' in tools.prompts[1]))
+        results.append(check("suspicious bridge: recovers", out["answer"] == "Suzy Amis" and len(tools.queries) == 3))
     print("ALL PASSED" if all(results) else "SOME CHECKS FAILED")
     sys.exit(0 if all(results) else 1)
 
