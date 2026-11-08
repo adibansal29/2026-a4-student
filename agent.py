@@ -75,9 +75,26 @@ def normalize(text: str) -> str:
     return " ".join(w for w in text.split() if w not in ("a", "an", "the"))
 
 
-def mentions(p: Passage, phrase: str) -> bool:
-    phrase = normalize(phrase)
-    return bool(phrase) and f" {phrase} " in f" {normalize(p.title + ' ' + p.text)} "
+def core(name: str) -> str:
+    """Normalized name without disambiguation suffixes: 'Spectre (2015 film)' -> 'spectre'."""
+    return normalize(re.sub(r"\([^)]*\)", " ", name))
+
+
+def mentions_name(text: str, name: str) -> bool:
+    """True if `text` contains `name`, or the part of `name` before its first comma ('Ottawa, Kansas')."""
+    padded = f" {normalize(text)} "
+    variants = {core(name), core(re.split(r",\s", name)[0])} - {""}
+    return any(f" {v} " in padded for v in variants)
+
+
+def mentions(p: Passage, name: str) -> bool:
+    return mentions_name(p.title + " " + p.text, name)
+
+
+def same_name(a: str, b: str) -> bool:
+    """True if one name contains the other once suffixes are dropped ('Atlantic City' / 'Atlantic City, NJ')."""
+    a, b = core(a), core(b)
+    return bool(a and b) and (f" {a} " in f" {b} " or f" {b} " in f" {a} ")
 
 
 def clean_answer(text: str) -> str:
@@ -184,21 +201,31 @@ def hint(notes: Notes) -> str:
     return f"\nFirst step (already worked out): {notes.thoughts[-1]}" if notes.thoughts else ""
 
 
-def find(passages: list[Passage], phrase: str, also: str = "") -> Passage | None:
-    return next((p for p in passages if mentions(p, phrase) and (not also or mentions(p, also))), None)
+def unique(passages: list[Passage]) -> list[Passage]:
+    seen = set()
+    return [p for p in passages if not (p.doc_id in seen or seen.add(p.doc_id))]
 
 
-def pick_citations(notes: Notes, answer_text: str) -> list[str]:
-    """Hop 2: the best-ranked passage that contains the answer (preferably also the bridge entity), searching
-    the bridge searches first. Hop 1: the best-ranked passage of the first search that names the bridge."""
+def pick_citations(notes: Notes, answer_text: str, question: str) -> list[str]:
+    """Cite one paragraph per hop: the best-scoring pair of passages from two different articles.
+
+    Hop 1 names the bridge entity and is usually titled after something in the question. Hop 2 contains the
+    answer, usually names the bridge too, and is often titled after the bridge or the answer. Ties go to the
+    better-ranked passages (first search for hop 1, the bridge searches for hop 2)."""
     first = notes.results[0] if notes.results else []
-    later = [p for res in reversed(notes.results[1:]) for p in res]
-    hop2 = find(later + first, answer_text, also=notes.bridge) or find(later + first, answer_text)
-    if hop2 is None and later:
-        hop2 = later[0]
-    rest = [p for p in first + later if hop2 is None or p.doc_id != hop2.doc_id]
-    hop1 = find(rest, notes.bridge) or (rest[0] if rest else None)
-    return [p.doc_id for p in (hop1, hop2) if p is not None]
+    later = [p for res in notes.results[1:] for p in res]
+    pool1, pool2 = unique(first + later), unique(later + first)
+    in_first = {p.doc_id for p in first}
+    score1 = [2 * mentions(p, notes.bridge) + 2 * mentions_name(question, p.title) + (p.doc_id in in_first)
+              for p in pool1]
+    score2 = [3 * mentions(p, answer_text) + mentions(p, notes.bridge)
+              + 2 * (same_name(p.title, notes.bridge) or same_name(p.title, answer_text)) for p in pool2]
+    pairs = [(score1[i] + score2[j], -(i + j), p1, p2)
+             for i, p1 in enumerate(pool1) for j, p2 in enumerate(pool2) if core(p1.title) != core(p2.title)]
+    if not pairs:
+        return [p.doc_id for p in pool2[:1]]
+    _, _, hop1, hop2 = max(pairs, key=lambda t: t[:2])
+    return [hop1.doc_id, hop2.doc_id]
 
 
 def answer(question: str, notes: Notes, tools) -> dict:
@@ -206,7 +233,7 @@ def answer(question: str, notes: Notes, tools) -> dict:
     final = notes.answer or clean_answer(
         ask(tools, ANSWER_PROMPT, notes, 32, question=question, rule=GUESS_RULE, hint=hint(notes))
     )
-    return {"answer": final, "citations": pick_citations(notes, final)}
+    return {"answer": final, "citations": pick_citations(notes, final, question)}
 
 
 # ======================================================================================================
@@ -229,4 +256,4 @@ def run(question: str, tools) -> dict:
     except BudgetExhausted:
         # No LLM calls left: fall back to the title of the best passage (rarely right, but scores > 0).
         return {"answer": notes.answer or (notes.results[0][0].title if notes.results and notes.results[0] else ""),
-                "citations": pick_citations(notes, notes.answer)}
+                "citations": pick_citations(notes, notes.answer, question)}
