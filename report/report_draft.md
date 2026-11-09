@@ -9,10 +9,10 @@
 | System | Exact match | Answer F1 | Evidence F1 | S | Mean search calls | Mean LLM calls |
 |---|---|---|---|---|---|---|
 | B1 (single-shot baseline) | 0.1400 | 0.2110 | 0.3717 | 0.2431 | 1.00 | 1.00 |
-| Our agent | TODO | TODO | TODO | TODO | TODO | TODO |
+| Our agent | 0.3100 | 0.4337 | 0.5817 | 0.4633 | 2.32 | 2.63 |
 
-<!-- Reference points while drafting: first iterative version (v1) scored EM 0.3100, F1 0.4110, evF1 0.5617,
-S 0.4411, 2.35 searches, 2.66 LLM calls; identical on the live leaderboard. -->
+<!-- Agent row = v4 (leaderboard, Nov 9); replace with the final version's numbers. First iterative version (v1):
+EM 0.3100, F1 0.4110, evF1 0.5617, S 0.4411, 2.35 searches, 2.66 LLM calls; identical on the live leaderboard. -->
 
 ## 2. Design
 
@@ -26,12 +26,16 @@ added to the query, hop-2 recall rises to 58–68%, so the agent's job is mainly
 hop rewritten as a standalone question with the entity filled in. The next query is the bridge plus that
 standalone question; if needed, a third query is the bridge plus the original question. Replaying the LLM's
 real bridges through BM25 showed the standalone form retrieves both gold paragraphs (together with the first
-search) in 59% of questions vs. 53% for bridge + question. TODO: confirm after the LLM run.
+search) in 59% of questions vs. 53% for bridge + question. Switching to this order (together with the
+refusal fallback below) raised answer F1 from 0.411 to 0.434.
 
 **`should_stop`.** After each second-hop search the LLM tries to answer from the passages, with explicit
 permission to reply "unknown". A real answer stops the loop (and is reused, so stopping costs no extra call);
 "unknown" or a refusal triggers the next query. The loop also stops when no new query is left, or when fewer
-than 3 LLM calls, no searches, or under 15 s remain. On average the agent uses TODO searches and TODO LLM calls.
+than 3 LLM calls, no searches, or under 15 s remain. On average the agent uses 2.32 searches and 2.63 LLM calls.
+Every LLM call goes through one helper that halves the passages on `PromptTooLong`, skips the call when one as
+slow as the slowest so far could overrun the 60 s limit, and reads a server error as "unknown": a slow or
+failing server then costs answer quality instead of the whole question (tested with a simulated 16 s/call server).
 
 **`answer`.** If no attempt succeeded, a final call asks for a best guess. A remaining refusal is replaced by
 the bridge entity (refusals always score 0). Citations are chosen without the LLM: we score every pair of
@@ -43,12 +47,20 @@ bridge or the answer. Replayed on the same evidence, this raised evidence F1 fro
 again *lowered* answer F1 (0.411 → 0.397). In those cases the bridge itself was usually wrong (e.g. the wrong
 "Ottawa"), so more searching with the same bridge found nothing better. In the same run, telling the model
 *never* to answer "unknown" made it answer "unknown" more often than a neutral "give your best guess".
+Re-ordering the passages in the answer prompt (bridge-mentioning first, or by overlap with the second step)
+did not help either: the share of prompts holding both gold paragraphs stayed at 50–54% (52.7% for our
+rank-interleaved order). A missing hop-2 paragraph was usually never retrieved (31% of questions after two
+searches) rather than cut from the prompt (6%).
 
 ## 3. Error analysis
 
-TODO: pick 10 wrong dev questions from the final run's `review.jsonl` and label each:
-(i) bridge entity not found, (ii) stopped too early, (iii) evidence retrieved but answered wrongly,
+TODO: run `python scripts/error_labels.py runs/<final-run>` (seeded random sample of 10 wrong answers, with a
+suggested category and the evidence for each), check every label by hand, and fill in the table.
+Categories: (i) bridge entity not found, (ii) stopped too early, (iii) evidence retrieved but answered wrongly,
 (iv) answer correct but marked wrong (format/alias), (v) other.
+
+<!-- Suggested labels over all 206 wrong answers of the citation version (v3), for context: (i) 35%,
+(iii) 28%, (iv) 17%, (ii) 11%, (v) hop-2 paragraph never retrieved despite the right bridge 9%. -->
 
 | Category | Count (of 10) |
 |---|---|
@@ -59,6 +71,7 @@ TODO: pick 10 wrong dev questions from the final run's `review.jsonl` and label 
 | (v) other | TODO |
 
 Candidate examples seen while developing (re-check against the final run):
+
 - *Bridge not found*: "Which region is the city served by CIWW located?" The model chose Ottawa, Ontario;
   the gold bridge is Ottawa, Kansas (gold answer Franklin County).
 - *Correct but marked wrong*: answers with less precision than the gold, e.g. "1940" vs "5 August 1940",

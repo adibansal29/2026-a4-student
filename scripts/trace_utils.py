@@ -14,11 +14,12 @@ def calls(trace: dict, kind: str) -> list[dict]:
 
 
 def decomposition(trace: dict) -> dict:
-    """The agent's parsed decomposition ({'step 1', 'entity', 'step 2'}) from its first LLM call, or {}."""
-    llm = calls(trace, "llm")
-    if not llm or "Step 1" not in llm[0]["prompt"]:
+    """The agent's parsed decomposition ({'step 1', 'entity', 'step 2'}) from its last decomposition call
+    (agents that re-check the bridge decompose twice), or {}."""
+    llm = [c for c in calls(trace, "llm") if c["prompt"].startswith("The question below needs two steps")]
+    if not llm:
         return {}
-    return {k.lower(): v for k, v in agent.STEP_LINE.findall(llm[0]["output"])}
+    return {k.lower(): v for k, v in agent.STEP_LINE.findall(llm[-1]["output"])}
 
 
 def bridge(trace: dict, question: str) -> str:
