@@ -17,9 +17,10 @@ contains the answer (hop 2). Leftover searches widen the candidates once the ans
 """
 
 import re
+import time
 import unicodedata
 
-from a4 import BudgetExhausted, PromptTooLong, Passage
+from a4 import BudgetExhausted, LLMError, PromptTooLong, Passage
 
 SEARCH_K = 10            # passages per search
 CONTEXT_CHARS = 6000     # passage text per prompt (~1,800 tokens); halved whenever PromptTooLong is raised
@@ -44,11 +45,15 @@ class Notes:
         self.answer = ""  # an answer found by should_stop, reused by answer()
         self.rechecked = False  # the bridge was rejected once and searched for again
         self.rejected = ""      # that rejected bridge, so the second decomposition can avoid it
+        self.slowest_llm = 0.0  # seconds taken by the slowest LLM call so far
 
     def add(self, passages: list[Passage]) -> None:
         self.results.append(passages)
         for p in passages:
             self.passages.setdefault(p.doc_id, p)
+
+    def top_title(self) -> str:
+        return self.results[0][0].title if self.results and self.results[0] else ""
 
     def context(self, max_chars: int) -> str:
         """Passages for a prompt, newest search first and interleaved by rank (so every hop is represented),
@@ -120,13 +125,23 @@ def is_unknown(answer_text: str) -> bool:
 
 def ask(tools, template: str, notes: Notes, max_tokens: int, **fields) -> str:
     """Fill `template` with the notes' passages and call the LLM; on PromptTooLong (not counted against the
-    budget) retry with half as much passage text."""
+    budget) retry with half as much passage text.
+
+    Returns "" (which callers read as "unknown") if the server fails, or if a call as slow as the slowest one
+    so far might not finish before the wall-clock limit: a timeout scores 0, a fallback answer may not."""
     max_chars = CONTEXT_CHARS
     while max_chars >= MIN_CONTEXT_CHARS:
+        if tools.budget_left()["seconds"] < 1.5 * notes.slowest_llm + 3:
+            return ""
+        start = time.monotonic()
         try:
             return tools.llm(template.format(passages=notes.context(max_chars), **fields), max_tokens=max_tokens)
         except PromptTooLong:
             max_chars //= 2
+        except LLMError:
+            return ""
+        finally:
+            notes.slowest_llm = max(notes.slowest_llm, time.monotonic() - start)
     return ""
 
 
@@ -168,8 +183,7 @@ def next_query(question: str, notes: Notes, tools) -> str:
         feedback = f'\nThe intermediate entity is not "{notes.rejected}".' if not is_unknown(notes.rejected) else ""
         out = ask(tools, DECOMPOSE_PROMPT, notes, 96, question=question, feedback=feedback)
         steps = {k.lower(): v for k, v in STEP_LINE.findall(out)}
-        top = notes.results[0][0].title if notes.results and notes.results[0] else ""
-        notes.bridge = clean_answer(steps.get("entity", "")) or top
+        notes.bridge = clean_answer(steps.get("entity", "")) or notes.top_title()
         notes.step1, notes.step2 = steps.get("step 1", ""), steps.get("step 2", "")
         notes.thoughts.append(f"{notes.step1 or 'Step 1'} -> {notes.bridge}")
         suspicious = is_unknown(notes.bridge) or mentions_name(question, notes.bridge)
@@ -270,8 +284,8 @@ def answer(question: str, notes: Notes, tools) -> dict:
     final = notes.answer or clean_answer(
         ask(tools, ANSWER_PROMPT, notes, 32, question=question, rule=GUESS_RULE, hint=hint(notes))
     )
-    if is_unknown(final) and notes.bridge:
-        final = notes.bridge
+    if is_unknown(final):
+        final = notes.bridge or notes.top_title()
     gather_evidence(question, notes, tools)
     return {"answer": final, "citations": pick_citations(notes, final, question)}
 
@@ -294,6 +308,6 @@ def run(question: str, tools) -> dict:
     try:
         return answer(question, notes, tools)
     except BudgetExhausted:
-        # No LLM calls left: fall back to the title of the best passage (rarely right, but scores > 0).
-        return {"answer": notes.answer or (notes.results[0][0].title if notes.results and notes.results[0] else ""),
+        # No LLM calls left: fall back as answer() does (rarely right, but scores > 0).
+        return {"answer": notes.answer or notes.bridge or notes.top_title(),
                 "citations": pick_citations(notes, notes.answer, question)}

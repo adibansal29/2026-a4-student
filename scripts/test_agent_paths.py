@@ -10,7 +10,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from a4 import BudgetExhausted, Passage, PromptTooLong  # noqa: E402
+from a4 import BudgetExhausted, LLMError, Passage, PromptTooLong  # noqa: E402
 
 _path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "agent.py")
 _spec = importlib.util.spec_from_file_location("agent_under_test", _path)
@@ -24,10 +24,11 @@ DECOMPOSITION = "Step 1: Who directed Titanic?\nEntity: James Cameron\nStep 2: W
 class ScriptedTools:
     """Returns canned LLM outputs in order; search returns two passages per query; enforces the real limits."""
 
-    def __init__(self, llm_outputs, too_long_first=False, max_llm=6, max_search=5):
+    def __init__(self, llm_outputs, too_long_first=False, max_llm=6, max_search=5, server_down=False, seconds=60.0):
         self.outputs = list(llm_outputs)
         self.too_long_first = too_long_first
         self.max_llm, self.max_search = max_llm, max_search
+        self.server_down, self.seconds = server_down, seconds
         self.queries, self.prompts = [], []
 
     def search(self, query, k=5):
@@ -45,11 +46,13 @@ class ScriptedTools:
         if len(self.prompts) >= self.max_llm:
             raise BudgetExhausted("llm")
         self.prompts.append(prompt)
+        if self.server_down:
+            raise LLMError("server error")
         return self.outputs.pop(0) if self.outputs else "unknown"
 
     def budget_left(self):
         return {"search_calls": self.max_search - len(self.queries), "llm_calls": self.max_llm - len(self.prompts),
-                "seconds": 60.0}
+                "seconds": self.seconds}
 
 
 def check(name, cond):
@@ -92,6 +95,16 @@ def main():
                          isinstance(out["answer"], str) and all(isinstance(c, str) for c in out["citations"])))
 
     results.append(check("at most 3 citations", len(out["citations"]) <= 3))
+
+    tools = ScriptedTools([], server_down=True)
+    out = agent.run(QUESTION, tools)
+    results.append(check("LLM server down: answer and citations still returned",
+                         out["answer"] == "Titanic (1997 film)" and len(out["citations"]) == 2))
+
+    tools = ScriptedTools([DECOMPOSITION, "Suzy Amis"], seconds=2.0)
+    out = agent.run(QUESTION, tools)
+    results.append(check("almost out of time: no LLM call, well-formed output",
+                         not tools.prompts and isinstance(out["answer"], str) and out["answer"]))
 
     if hasattr(agent.Notes(), "rechecked"):
         bad = "Step 1: Who directed Titanic?\nEntity: Titanic\nStep 2: Who is the spouse of Titanic?"
