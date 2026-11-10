@@ -54,7 +54,17 @@ v16 = search the question's capitalized names before the decomposition (finds ho
     whose first search misses it), shown only to hop-1 prompts: right bridges 66 -> 72 of the first 100, but S
     0.5593 -> 0.5524: the extra passages reword the decomposition of questions that did not need them.
 v17 = the names search only when no search-1 passage is titled after something the question names (61 of 300;
-    38 of them are real search-1 misses): 0.5917 / 0.5509 (evidence F1 0.615 -> 0.645 and 0.620 -> 0.650). -->
+    38 of them are real search-1 misses): 0.5917 / 0.5509 (evidence F1 0.615 -> 0.645 and 0.620 -> 0.650).
+Leaderboard (300): v17 0.5492 (EM 0.43, F1 0.5252, evF1 0.645, 4.43 / 3.22 calls), rank 2 on Nov 11. Local v17 on
+    all 300: 0.5522 (q200-299 0.5140). Held-out estimate (q100-299) v14 0.5284, v17 0.5280.
+v17 loss map (300): bridge right + hop 2 shown 174 q (F1 0.715), bridge right + hop 2 not shown 54 (0.307),
+    bridge wrong + hop 2 not shown 40 (0.129), bridge wrong + hop 2 shown 32 (0.388).
+    No dev answer is named in its question, yet 10 final answers were (F1 0.05), and 49 equalled the bridge (0.14).
+v18 = an answer named in the question is re-asked like a bridge answer; a refused best guess gets one more call
+    without reasoning ("the most likely answer"): S 0.5522 -> 0.5610 on all 300 (5 better, 1 worse, 34 new calls).
+    Most forced calls still refuse: the hop-2 paragraph was never retrieved.
+ * a bridge answer in should_stop -> keep searching instead of stopping: 0.5610 -> 0.5586 (loses partial
+   answers such as 'CNBC' -> 'NBC'; the wrong ones stay wrong). -->
 
 
 ## 2. Design
