@@ -48,7 +48,13 @@ Did not help (Nov 10):
  * decomposition told the entity is of the kind step 1 asks for and never named in the question, plus a second
    (country) example: right bridges 66 -> 62 of 100 (4 fixed, 8 broken: 'Canada' for Nova Scotia, 'Connecticut'
    for New Britain, 'Spain' for Seville; the example pulls answers up to country level).
- * forced guess refuses in 26 of 200 (fallback F1 0.06), but only 5 have two LLM calls left for another query. -->
+ * forced guess refuses in 26 of 200 (fallback F1 0.06), but only 5 have two LLM calls left for another query.
+Leaderboard (300): v14 0.5387 (EM 0.4267, F1 0.5176, evF1 0.6233, 4.33 / 3.26 calls), rank 2 on Nov 11.
+v16 = search the question's capitalized names before the decomposition (finds hop 1 for 24 of the 55 questions
+    whose first search misses it), shown only to hop-1 prompts: right bridges 66 -> 72 of the first 100, but S
+    0.5593 -> 0.5524: the extra passages reword the decomposition of questions that did not need them.
+v17 = the names search only when no search-1 passage is titled after something the question names (61 of 300;
+    38 of them are real search-1 misses): 0.5917 / 0.5509 (evidence F1 0.615 -> 0.645 and 0.620 -> 0.650). -->
 
 
 ## 2. Design
