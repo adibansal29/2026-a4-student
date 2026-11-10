@@ -28,7 +28,22 @@ Did not help (first 100 questions, same cached evidence):
  * gated bridge re-check (first attempt "unknown" -> search step 1, answer it alone, replace the bridge): S 0.5219 ->
    0.5118. Step-1 answers are over-specific ("Madison, Wisconsin" for "Wisconsin") or drift ("Onionhead").
  * passage-free own-knowledge call when the final guess still refuses: 1 of 16 gets partial credit (4B model).
- * citing passages the reasoning names: no gain (only 85 of 138 named ids are gold). -->
+ * citing passages the reasoning names: no gain (only 85 of 138 named ids are gold).
+Local S, first 100 / held-out q100-199 (v9 implied 0.5099 on q100-299 from the leaderboard):
+v12 = re-check a guessed bridge (no passage of search 1 names it): 0.5344 / -.
+v13 = + date/number questions answered with a name are asked again (NUMBER_HINT): 0.5424 / 0.5364.
+v14 = + after a failed step-2 search the LLM writes its own keyword query (search 3; bridge + question moves to
+    search 4); dashes between numbers become spaces (gold ranges are spaced, "18 - 20"): 0.5593 / 0.5449.
+    Offline: the LLM query puts the hop-2 paragraph in the prompt for 40 of 83 unknown-path questions vs 36.
+Did not help (Nov 10):
+ * reversed passage order, support tie-break, LLM judge between two answers, 3-order vote: +0.7..1.4 F1 per 100,
+   noise level, extra calls.
+ * step-2 question as an extra hint line in the answer prompt (paired replay of 97 first attempts): -1.8 F1.
+ * BM25 query variants (bridge alone, bridge without ", State" qualifier, step 2 alone): within +-2 of 200.
+ * second LLM query instead of bridge + question as search 4 (v15): 0.4789 / 0.5470. The bridge + question
+   results are what lets the forced guess succeed; the extra query also took the bridge-retry call.
+ * citation picker weights, fuzzy answer match, a third citation: within +-2.5 evidence-F1 points of 200
+   (a third citation -15). Ceiling if every retrieved gold paragraph were cited: 168 vs 123 of 200. -->
 
 
 ## 2. Design
