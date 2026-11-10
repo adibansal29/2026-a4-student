@@ -218,7 +218,9 @@ First reason in at most three short sentences: which passage answers the questio
 Then finish with one line "Answer: <short answer>", where the short answer is only a name, place, date or number, not a sentence.{rule}"""
 
 UNKNOWN_RULE = ' If the passages do not contain the answer, finish with "Answer: unknown".'
-GUESS_RULE = " If the passages are not conclusive, give your best guess."
+GUESS_RULE = (" The question was written from passages like these, so a near match counts (for example a place with"
+              ' the same name). Never finish with "unknown" or "none": if the passages are not conclusive, give your'
+              " best guess from them.")
 ANSWER_LINE = re.compile(r"answer\W*?:\W*(.+)", re.I)
 ANSWER_TOKENS = 256  # room for the short reasoning before the answer line
 NOT_BRIDGE = '\nThe answer is a fact about {bridge}, so it is not "{bridge}" itself.'
