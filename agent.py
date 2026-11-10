@@ -10,7 +10,7 @@ Strategy (every question is two-hop: question -> bridge entity -> answer):
     LLM        decompose: name the bridge entity and write the second hop as a standalone question
     search 2   bridge entity + standalone second hop (the best hop-2 query once search 1 has found hop 1)
     LLM        try to answer; the prompt allows "unknown", which is the signal to keep searching
-    LLM        write a new keyword query for what is still missing (the question words have been tried)
+    LLM        write a new keyword query for the missing fact
     search 3   that query, then answer again (unknown still allowed)
     search 4   bridge entity + the original question, then a best-guess answer
 
@@ -18,9 +18,9 @@ Every answer call reasons briefly first and ends with an "Answer:" line. A bridg
 names was guessed by the LLM and is almost always wrong: the first step is then searched on its own and
 answered (one LLM call) before the second hop.
 
-A year or bare place name is completed from the passages when that is unambiguous ("1979" -> "October 15,
-1979"). Citations are picked without the LLM: the paragraph that names the bridge entity (hop 1) and the one
-that contains the answer (hop 2). Leftover searches widen the candidates once the answer is fixed.
+A year or bare place name is completed from the passages when unambiguous ("1979" -> "October 15, 1979").
+Citations are picked without the LLM: the paragraph naming the bridge entity (hop 1) and the one containing
+the answer (hop 2). Leftover searches widen the candidates once the answer is fixed.
 """
 
 import re
