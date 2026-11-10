@@ -219,10 +219,15 @@ Answer:"""
 
 UNKNOWN_RULE = ' If the passages do not contain the answer, reply "unknown".'
 GUESS_RULE = " If the passages are not conclusive, give your best guess."
+NOT_BRIDGE = '\nThe answer is a fact about {bridge}, so it is not "{bridge}" itself.'
 
 
 def hint(notes: Notes) -> str:
     return f"\nFirst step (already worked out): {notes.thoughts[-1]}" if notes.thoughts else ""
+
+
+def is_bridge(answer_text: str, notes: Notes) -> bool:
+    return bool(notes.bridge) and core(answer_text) == core(notes.bridge)
 
 
 def unique(passages: list[Passage]) -> list[Passage]:
@@ -294,10 +299,18 @@ def gather_evidence(question: str, notes: Notes, tools) -> None:
 
 def answer(question: str, notes: Notes, tools) -> dict:
     """Reuse the answer should_stop found, otherwise make a final best-guess call; cite one paragraph per hop.
-    A refusal always scores 0, so it is replaced by the bridge entity, which is sometimes right."""
+
+    An answer that is just the bridge entity is almost always wrong (the answer is a fact about the bridge),
+    so the LLM is asked once more over the same passages, and its reply is kept only if it is a real, different
+    answer. A refusal always scores 0, so it is replaced by the bridge entity, which is sometimes right."""
     final = notes.answer or clean_answer(
         ask(tools, ANSWER_PROMPT, notes, 32, question=question, rule=GUESS_RULE, hint=hint(notes))
     )
+    if is_bridge(final, notes) and tools.budget_left()["llm_calls"] > 0:
+        retry = clean_answer(ask(tools, ANSWER_PROMPT, notes, 32, question=question, rule=GUESS_RULE,
+                                 hint=hint(notes) + NOT_BRIDGE.format(bridge=notes.bridge)))
+        if not is_unknown(retry) and not is_bridge(retry, notes):
+            final = retry
     if is_unknown(final):
         final = notes.bridge or notes.top_title()
     else:

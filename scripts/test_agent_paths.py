@@ -96,6 +96,16 @@ def main():
 
     results.append(check("at most 3 citations", len(out["citations"]) <= 3))
 
+    if hasattr(agent, "is_bridge"):
+        tools = ScriptedTools([DECOMPOSITION, "James Cameron", "Suzy Amis"])
+        out = agent.run(QUESTION, tools)
+        results.append(check("answer = bridge: asked again, new answer kept",
+                             out["answer"] == "Suzy Amis" and 'not "James Cameron" itself' in tools.prompts[-1]))
+        tools = ScriptedTools([DECOMPOSITION, "James Cameron", "James Cameron"])
+        out = agent.run(QUESTION, tools)
+        results.append(check("answer = bridge: kept when the retry repeats it",
+                             out["answer"] == "James Cameron" and len(tools.prompts) == 3))
+
     if hasattr(agent, "complete_answer"):
         notes = agent.Notes()
         notes.bridge = "El Salvador"
