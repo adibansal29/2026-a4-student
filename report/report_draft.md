@@ -43,7 +43,12 @@ Did not help (Nov 10):
  * second LLM query instead of bridge + question as search 4 (v15): 0.4789 / 0.5470. The bridge + question
    results are what lets the forced guess succeed; the extra query also took the bridge-retry call.
  * citation picker weights, fuzzy answer match, a third citation: within +-2.5 evidence-F1 points of 200
-   (a third citation -15). Ceiling if every retrieved gold paragraph were cited: 168 vs 123 of 200. -->
+   (a third citation -15). Ceiling if every retrieved gold paragraph were cited: 168 vs 123 of 200.
+ * spare 5th search for citations (bridge + answer, answer alone, answer + question): evidence F1 -1.5..-4.5 of 200.
+ * decomposition told the entity is of the kind step 1 asks for and never named in the question, plus a second
+   (country) example: right bridges 66 -> 62 of 100 (4 fixed, 8 broken: 'Canada' for Nova Scotia, 'Connecticut'
+   for New Britain, 'Spain' for Seville; the example pulls answers up to country level).
+ * forced guess refuses in 26 of 200 (fallback F1 0.06), but only 5 have two LLM calls left for another query. -->
 
 
 ## 2. Design
