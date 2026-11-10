@@ -6,17 +6,18 @@ The harness calls ``run(question, tools)`` once per question and expects
 
 Strategy (every question is two-hop: question -> bridge entity -> answer):
 
-    search 1   the question itself (finds the hop-1 paragraph most of the time)
+    search 1   the question itself
+    search 2   if no passage is titled after a name in the question: those names only (hop-1 prompts only)
     LLM        decompose: name the bridge entity and write the second hop as a standalone question
-    search 2   bridge entity + standalone second hop (the best hop-2 query once search 1 has found hop 1)
+    search 3   bridge entity + standalone second hop
     LLM        try to answer; the prompt allows "unknown", which is the signal to keep searching
     LLM        write a new keyword query for the missing fact
-    search 3   that query, then answer again (unknown still allowed)
-    search 4   bridge entity + the original question, then a best-guess answer
+    search 4   that query, then answer again (unknown still allowed)
+    search 5   bridge entity + the original question, then a best-guess answer
 
-Every answer call reasons briefly first and ends with an "Answer:" line. A bridge that no passage of search 1
-names was guessed by the LLM and is almost always wrong: the first step is then searched on its own and
-answered (one LLM call) before the second hop.
+Every answer call reasons briefly first and ends with an "Answer:" line. A bridge that no passage names
+was guessed by the LLM and is almost always wrong: the first step is then searched on its own and answered
+(one LLM call) before the second hop.
 
 A year or bare place name is completed from the passages when unambiguous ("1979" -> "October 15, 1979").
 Citations are picked without the LLM: the paragraph naming the bridge entity (hop 1) and the one containing
@@ -53,6 +54,7 @@ class Notes:
         self.guessed = False    # no passage of the first search names the bridge: the LLM guessed it
         self.rechecked = False  # the bridge was re-checked by answering step 1 on its own
         self.rewritten = False  # the LLM already wrote its own search query
+        self.hop1_only: set[int] = set()  # searches shown only to hop-1 prompts (decomposition, re-check)
         self.last_context = ""  # the passages shown in the latest LLM prompt
         self.slowest_llm = 0.0  # seconds taken by the slowest LLM call so far
 
@@ -64,14 +66,15 @@ class Notes:
     def top_title(self) -> str:
         return self.results[0][0].title if self.results and self.results[0] else ""
 
-    def context(self, max_chars: int) -> str:
+    def context(self, max_chars: int, skip: set[int] = frozenset()) -> str:
         """Passages for a prompt, newest search first and interleaved by rank (so every hop is represented),
-        de-duplicated and capped at max_chars."""
+        de-duplicated and capped at max_chars. Searches whose index is in `skip` are left out."""
         chosen, seen, used = [], set(), 0
         depth = max((len(r) for r in self.results), default=0)
         for rank in range(depth):
-            for res in reversed(self.results):
-                if rank >= len(res) or res[rank].doc_id in seen:
+            for i in reversed(range(len(self.results))):
+                res = self.results[i]
+                if i in skip or rank >= len(res) or res[rank].doc_id in seen:
                     continue
                 text = str(res[rank])
                 if used + len(text) <= max_chars:
@@ -132,9 +135,9 @@ def is_unknown(answer_text: str) -> bool:
     return not answer_text or bool(REFUSAL.search(answer_text))
 
 
-def ask(tools, template: str, notes: Notes, max_tokens: int, **fields) -> str:
-    """Fill `template` with the notes' passages and call the LLM; on PromptTooLong (not counted against the
-    budget) retry with half as much passage text.
+def ask(tools, template: str, notes: Notes, max_tokens: int, hop1: bool = False, **fields) -> str:
+    """Fill `template` with the notes' passages (with the hop-1-only searches if `hop1`) and call the LLM; on
+    PromptTooLong (not counted against the budget) retry with half as much passage text.
 
     Returns "" (which callers read as "unknown") if the server fails, or if a call as slow as the slowest one
     so far might not finish before the wall-clock limit: a timeout scores 0, a fallback answer may not."""
@@ -143,7 +146,7 @@ def ask(tools, template: str, notes: Notes, max_tokens: int, **fields) -> str:
         if tools.budget_left()["seconds"] < 1.5 * notes.slowest_llm + 3:
             return ""
         start = time.monotonic()
-        notes.last_context = notes.context(max_chars)
+        notes.last_context = notes.context(max_chars, set() if hop1 else notes.hop1_only)
         try:
             return tools.llm(template.format(passages=notes.last_context, **fields), max_tokens=max_tokens)
         except PromptTooLong:
@@ -182,6 +185,16 @@ These searches did not find the answer: {tried}
 Write one new search query of at most 10 words, using words a paragraph containing the answer would likely use. Reply with the query only."""
 QUERY_TOKENS = 32
 
+NAME_WORD = re.compile(r"[A-Z][\w'&.-]*|\d+")
+NOT_NAMES = {"what", "who", "when", "where", "which", "how", "why", "is", "was", "the", "of", "in", "a", "an", "did",
+             "does", "do", "that", "by", "for", "to", "and", "on", "at", "with", "from", "are", "were", "as", "its"}
+
+
+def name_query(question: str) -> str:
+    """The question's capitalized words and numbers ('Johnny Berthelot'): the hop-1 entity's own article,
+    which the full question often misses because its second-hop words dominate the ranking."""
+    return " ".join(w for w in NAME_WORD.findall(question) if w.lower() not in NOT_NAMES)
+
 
 def follow_ups(question: str, notes: Notes) -> list[str]:
     """Queries not tried yet, best first: if the LLM guessed the bridge, the first step on its own (to
@@ -197,8 +210,9 @@ def rewrite_query(question: str, notes: Notes, tools) -> str:
     notes.rewritten = True
     if tools.budget_left()["seconds"] < 1.5 * notes.slowest_llm + 3:
         return ""
+    tried = [q for i, q in enumerate(notes.queries) if i not in notes.hop1_only]
     prompt = QUERY_PROMPT.format(question=question, thought=notes.thoughts[-1],
-                                 tried="; ".join(f'"{q}"' for q in notes.queries))
+                                 tried="; ".join(f'"{q}"' for q in tried))
     start = time.monotonic()
     try:
         reply = tools.llm(prompt, max_tokens=QUERY_TOKENS)
@@ -211,19 +225,28 @@ def rewrite_query(question: str, notes: Notes, tools) -> str:
 
 
 def next_query(question: str, notes: Notes, tools) -> str:
-    """After the first search, ask the LLM for the bridge entity and the second step; then work through the
-    queries in follow_ups(). Once the bridge + step-2 search has failed, the LLM's own query comes first: the
-    question's words have been searched twice already."""
+    """After the first search, search the question's names if no passage is titled after something the
+    question names (then search 1 has usually missed hop 1); then ask the LLM for the bridge entity and the
+    second step, and work through the queries in follow_ups(). Once the bridge + step-2 search has failed, the
+    LLM's own query comes first (the question's words have been searched twice already), if a search remains
+    for bridge + question afterwards."""
     if not notes.bridge:
-        steps = {k.lower(): v for k, v in STEP_LINE.findall(ask(tools, DECOMPOSE_PROMPT, notes, 96, question=question))}
+        names = name_query(question)
+        titled = any(mentions_name(question, p.title) for p in notes.results[0])
+        if len(notes.results) == 1 and not titled and names and names not in notes.queries:
+            notes.hop1_only.add(1)
+            return names
+        steps = {k.lower(): v for k, v in STEP_LINE.findall(ask(tools, DECOMPOSE_PROMPT, notes, 96, hop1=True,
+                                                                question=question))}
         entity = clean_answer(steps.get("entity", ""))
-        notes.guessed = is_unknown(entity) or not any(mentions(p, entity) for p in notes.results[0])
+        notes.guessed = is_unknown(entity) or not any(mentions(p, entity) for res in notes.results for p in res)
         notes.bridge = notes.top_title() if is_unknown(entity) else entity
         notes.step1, notes.step2 = steps.get("step 1", ""), steps.get("step 2", "")
         notes.thoughts.append(f"{notes.step1 or 'Step 1'} -> {notes.bridge}")
     queries = follow_ups(question, notes)
+    left = tools.budget_left()
     if (not notes.rewritten and notes.step2 and f"{notes.bridge} {notes.step2}" in notes.queries
-            and tools.budget_left()["llm_calls"] >= 3):
+            and left["llm_calls"] >= 3 and left["search_calls"] >= 2):
         query = rewrite_query(question, notes, tools)
         if not is_unknown(query) and query not in notes.queries:
             return query
@@ -237,8 +260,8 @@ def recheck_bridge(notes: Notes, tools) -> None:
     """Hop 1 again for a guessed bridge (almost always wrong): the step-1 question, just searched on its own,
     is answered over all passages so far. A different short answer replaces the bridge, also inside step 2."""
     notes.rechecked = True
-    found = final_answer(ask(tools, ANSWER_PROMPT, notes, ANSWER_TOKENS, question=notes.step1, rule=UNKNOWN_RULE,
-                             hint=""))
+    found = final_answer(ask(tools, ANSWER_PROMPT, notes, ANSWER_TOKENS, hop1=True, question=notes.step1,
+                             rule=UNKNOWN_RULE, hint=""))
     if is_unknown(found) or len(found.split()) > 8 or same_name(found, notes.bridge):
         return
     notes.step2 = notes.step2.replace(notes.bridge, found) if notes.bridge in notes.step2 else ""

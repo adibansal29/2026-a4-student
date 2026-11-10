@@ -64,15 +64,24 @@ def main():
     results = []
 
     evidence = hasattr(agent, "gather_evidence")  # leftover searches after answering, for citations only
+    names = 0  # the scripted passages are titled after the question's "Titanic": no names-only search
 
     tools = ScriptedTools([DECOMPOSITION, "Suzy Amis"])
     out = agent.run(QUESTION, tools)
-    results.append(check("answers after search 2", out["answer"] == "Suzy Amis" and len(tools.prompts) == 2
+    results.append(check("answers after the bridge search", out["answer"] == "Suzy Amis" and len(tools.prompts) == 2
                          and len(tools.queries) == (4 if evidence else 2)))
-    results.append(check("search 2 = bridge + step 2", tools.queries[1] == "James Cameron Who is the spouse of James Cameron?"))
+    results.append(check("bridge + step 2 searched next",
+                         tools.queries[1 + names] == "James Cameron Who is the spouse of James Cameron?"))
     if evidence:
         results.append(check("leftover searches = bridge + question, step 1",
-                             tools.queries[2:] == [f"James Cameron {QUESTION}", "Who directed Titanic?"]))
+                             tools.queries[2 + names:] == [f"James Cameron {QUESTION}", "Who directed Titanic?"]))
+    if hasattr(agent, "name_query"):
+        rescue = "Who is the spouse of the director of the film about the RMS Carpathia rescue?"
+        tools = ScriptedTools([DECOMPOSITION, "Suzy Amis"])
+        out = agent.run(rescue, tools)
+        results.append(check("no passage titled after a name in the question: names searched, hop-1 prompts only",
+                             tools.queries[1] == "RMS Carpathia" and "[P2a]" in tools.prompts[0]
+                             and "[P2a]" not in tools.prompts[1] and out["answer"] == "Suzy Amis"))
 
     tools = ScriptedTools([DECOMPOSITION, "Suzy Amis"], max_search=3)
     out = agent.run(QUESTION, tools)
@@ -82,12 +91,13 @@ def main():
         tools = ScriptedTools([DECOMPOSITION, "unknown", '"James Cameron wife married"', "unknown", "None"])
         out = agent.run(QUESTION, tools)
         results.append(check("unknown: LLM query, then bridge + question", len(tools.prompts) == 5
-                             and tools.queries[2:4] == ["James Cameron wife married", f"James Cameron {QUESTION}"]
+                             and tools.queries[2 + names:4 + names] == ["James Cameron wife married",
+                                                                         f"James Cameron {QUESTION}"]
                              and agent.GUESS_RULE in tools.prompts[-1]))
         tools = ScriptedTools([DECOMPOSITION, "unknown", "unknown", "unknown", "None"])
         out = agent.run(QUESTION, tools)
         results.append(check("unusable LLM query: bridge + question instead",
-                             tools.queries[2] == f"James Cameron {QUESTION}"))
+                             tools.queries[2 + names] == f"James Cameron {QUESTION}"))
     else:
         tools = ScriptedTools([DECOMPOSITION, "unknown", "unknown", "None"])
         out = agent.run(QUESTION, tools)
@@ -101,16 +111,17 @@ def main():
         tools = ScriptedTools([guessed, "Answer: James Cameron", "Answer: Suzy Amis"])
         out = agent.run(QUESTION, tools)
         results.append(check("guessed bridge: step 1 searched, then replaced also in step 2",
-                             tools.queries[1:3] == ["Who directed Titanic?", "James Cameron Who is the spouse of James Cameron?"]
+                             tools.queries[1 + names:3 + names] == ["Who directed Titanic?",
+                                                                     "James Cameron Who is the spouse of James Cameron?"]
                              and "Question: Who directed Titanic?" in tools.prompts[1] and out["answer"] == "Suzy Amis"))
         refused = "Step 1: Who directed Titanic?\nEntity: None\nStep 2: Who is the spouse of the director?"
         tools = ScriptedTools([refused, "Answer: James Cameron", "Answer: Suzy Amis"])
         out = agent.run(QUESTION, tools)
         results.append(check("refused bridge: re-checked, bridge + question searched",
-                             tools.queries[2] == f"James Cameron {QUESTION}" and out["answer"] == "Suzy Amis"))
+                             tools.queries[2 + names] == f"James Cameron {QUESTION}" and out["answer"] == "Suzy Amis"))
         tools = ScriptedTools([guessed, "unknown", "unknown", "unknown", "Steven Spielberg"])
         out = agent.run(QUESTION, tools)
-        results.append(check("guessed bridge kept when step 1 stays unknown", tools.queries[2] ==
+        results.append(check("guessed bridge kept when step 1 stays unknown", tools.queries[2 + names] ==
                              "Steven Spielberg Who is the spouse of Steven Spielberg?" and len(tools.prompts) <= 6))
 
     if hasattr(agent, "NUMBER_HINT"):  # a date/number question answered with a name is asked once more
