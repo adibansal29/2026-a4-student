@@ -197,8 +197,7 @@ def should_stop(question: str, notes: Notes, tools) -> bool:
         return True
     if not notes.bridge:
         return False  # every question is two-hop: always look for the bridge entity first
-    attempt = clean_answer(ask(tools, ANSWER_PROMPT, notes, 32, question=question, rule=UNKNOWN_RULE,
-                               hint=hint(notes)))
+    attempt = attempt_answer(question, notes, tools, UNKNOWN_RULE)
     if not is_unknown(attempt):
         notes.answer = attempt
         return True
@@ -209,16 +208,19 @@ def should_stop(question: str, notes: Notes, tools) -> bool:
 # (c) answer
 # ======================================================================================================
 ANSWER_PROMPT = """Answer the question using the passages below.
-Reply with the short answer only (a name, place, date or number), not a sentence.{rule}
 
 Passages:
 {passages}
 {hint}
 Question: {question}
-Answer:"""
 
-UNKNOWN_RULE = ' If the passages do not contain the answer, reply "unknown".'
+First reason in at most three short sentences: which passage answers the question, and what exactly does it say?
+Then finish with one line "Answer: <short answer>", where the short answer is only a name, place, date or number, not a sentence.{rule}"""
+
+UNKNOWN_RULE = ' If the passages do not contain the answer, finish with "Answer: unknown".'
 GUESS_RULE = " If the passages are not conclusive, give your best guess."
+ANSWER_LINE = re.compile(r"answer\W*?:\W*(.+)", re.I)
+ANSWER_TOKENS = 256  # room for the short reasoning before the answer line
 NOT_BRIDGE = '\nThe answer is a fact about {bridge}, so it is not "{bridge}" itself.'
 
 
@@ -228,6 +230,20 @@ def hint(notes: Notes) -> str:
 
 def is_bridge(answer_text: str, notes: Notes) -> bool:
     return bool(notes.bridge) and core(answer_text) == core(notes.bridge)
+
+
+def final_answer(reply: str) -> str:
+    """The short answer from the reply's last "Answer:" line; a reply that skipped the reasoning and is
+    short enough to be an answer itself is taken as is."""
+    lines = ANSWER_LINE.findall(reply)
+    if lines:
+        return clean_answer(lines[-1])
+    return clean_answer(reply) if len(reply.split()) <= 8 else ""
+
+
+def attempt_answer(question: str, notes: Notes, tools, rule: str, extra_hint: str = "") -> str:
+    return final_answer(ask(tools, ANSWER_PROMPT, notes, ANSWER_TOKENS, question=question, rule=rule,
+                            hint=hint(notes) + extra_hint))
 
 
 def unique(passages: list[Passage]) -> list[Passage]:
@@ -303,12 +319,9 @@ def answer(question: str, notes: Notes, tools) -> dict:
     An answer that is just the bridge entity is almost always wrong (the answer is a fact about the bridge),
     so the LLM is asked once more over the same passages, and its reply is kept only if it is a real, different
     answer. A refusal always scores 0, so it is replaced by the bridge entity, which is sometimes right."""
-    final = notes.answer or clean_answer(
-        ask(tools, ANSWER_PROMPT, notes, 32, question=question, rule=GUESS_RULE, hint=hint(notes))
-    )
+    final = notes.answer or attempt_answer(question, notes, tools, GUESS_RULE)
     if is_bridge(final, notes) and tools.budget_left()["llm_calls"] > 0:
-        retry = clean_answer(ask(tools, ANSWER_PROMPT, notes, 32, question=question, rule=GUESS_RULE,
-                                 hint=hint(notes) + NOT_BRIDGE.format(bridge=notes.bridge)))
+        retry = attempt_answer(question, notes, tools, GUESS_RULE, NOT_BRIDGE.format(bridge=notes.bridge))
         if not is_unknown(retry) and not is_bridge(retry, notes):
             final = retry
     if is_unknown(final):
