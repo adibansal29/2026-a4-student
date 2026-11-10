@@ -96,6 +96,21 @@ def main():
 
     results.append(check("at most 3 citations", len(out["citations"]) <= 3))
 
+    if hasattr(agent, "complete_answer"):
+        notes = agent.Notes()
+        notes.bridge = "El Salvador"
+        notes.last_context = ("[P1] Ita Ford: Ita Ford was killed in El Salvador.\n\n"
+                              "[P2] Salvadoran Civil War: The war began on October 15, 1979, in El Salvador.\n\n"
+                              "[P3] Lake County: Lake County is in Ohio. Lake County was formed in 1840.")
+        results.append(check("year completed to the full date",
+                             agent.complete_answer("1979", "When did the war in Ita Ford's country start?", notes)
+                             == "October 15, 1979"))
+        results.append(check("year kept when the question asks for a year",
+                             agent.complete_answer("1979", "In what year did the war start?", notes) == "1979"))
+        results.append(check("name completed with the unit the question asks for",
+                             agent.complete_answer("Lake", "In what county is Painesville?", notes) == "Lake County"
+                             and agent.complete_answer("Lake", "In what city is Painesville?", notes) == "Lake"))
+
     tools = ScriptedTools([], server_down=True)
     out = agent.run(QUESTION, tools)
     results.append(check("LLM server down: answer and citations still returned",

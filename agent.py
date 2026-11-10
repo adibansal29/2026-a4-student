@@ -12,8 +12,9 @@ Strategy (every question is two-hop: question -> bridge entity -> answer):
     LLM        try to answer; the prompt allows "unknown", which is the signal to keep searching
     search 3   bridge entity + the original question, then answer again (best guess allowed this time)
 
-Citations are picked without the LLM: the paragraph that names the bridge entity (hop 1) and the one that
-contains the answer (hop 2).
+A year or bare place name is completed from the passages when that is unambiguous ("1979" -> "October 15,
+1979"). Citations are picked without the LLM: the paragraph that names the bridge entity (hop 1) and the one
+that contains the answer (hop 2). Leftover searches widen the candidates once the answer is fixed.
 """
 
 import re
@@ -40,8 +41,10 @@ class Notes:
         self.queries: list[str] = []
         self.thoughts: list[str] = []
         self.bridge = ""  # the intermediate entity, once found
+        self.step1 = ""   # the first hop as a standalone question
         self.step2 = ""   # the second hop as a standalone question, with the bridge filled in
         self.answer = ""  # an answer found by should_stop, reused by answer()
+        self.last_context = ""  # the passages shown in the latest LLM prompt
         self.slowest_llm = 0.0  # seconds taken by the slowest LLM call so far
 
     def add(self, passages: list[Passage]) -> None:
@@ -131,8 +134,9 @@ def ask(tools, template: str, notes: Notes, max_tokens: int, **fields) -> str:
         if tools.budget_left()["seconds"] < 1.5 * notes.slowest_llm + 3:
             return ""
         start = time.monotonic()
+        notes.last_context = notes.context(max_chars)
         try:
-            return tools.llm(template.format(passages=notes.context(max_chars), **fields), max_tokens=max_tokens)
+            return tools.llm(template.format(passages=notes.last_context, **fields), max_tokens=max_tokens)
         except PromptTooLong:
             max_chars //= 2
         except LLMError:
@@ -176,8 +180,8 @@ def next_query(question: str, notes: Notes, tools) -> str:
     if not notes.bridge:
         steps = {k.lower(): v for k, v in STEP_LINE.findall(ask(tools, DECOMPOSE_PROMPT, notes, 96, question=question))}
         notes.bridge = clean_answer(steps.get("entity", "")) or notes.top_title()
-        notes.step2 = steps.get("step 2", "")
-        notes.thoughts.append(f"{steps.get('step 1', 'Step 1')} -> {notes.bridge}")
+        notes.step1, notes.step2 = steps.get("step 1", ""), steps.get("step 2", "")
+        notes.thoughts.append(f"{notes.step1 or 'Step 1'} -> {notes.bridge}")
     return follow_ups(question, notes)[0]
 
 
@@ -248,6 +252,46 @@ def pick_citations(notes: Notes, answer_text: str, question: str) -> list[str]:
     return [hop1.doc_id, hop2.doc_id]
 
 
+MONTH = r"(?:January|February|March|April|May|June|July|August|September|October|November|December)"
+ADMIN_UNIT = re.compile(r"\b(county|parish|district|province|township)\b", re.I)
+
+
+def complete_answer(answer_text: str, question: str, notes: Notes) -> str:
+    """The LLM often shortens what the passage says ("1979" for "October 15, 1979", "Walworth" for "Walworth
+    County"), which costs F1. Restore the passage's form when it is unambiguous: a bare year becomes the one
+    full date with that year in the passages naming the bridge (unless the question asks for a year), and a
+    short name gains the County/Parish/... suffix the question asks for."""
+    passages = notes.last_context.split("\n\n")
+    units = {u.title() for u in ADMIN_UNIT.findall(question)}
+    if re.fullmatch(r"\d{4}", answer_text) and not re.search(r"\byears?\b", question, re.I):
+        year = answer_text
+        pattern = rf"\b(?:\d{{1,2}} {MONTH},? {year}|{MONTH} \d{{1,2}},? {year}|{MONTH},? {year})\b"
+        passages = [t for t in passages if mentions_name(t, notes.bridge)] or passages
+    elif units and 0 < len(answer_text.split()) <= 3 and not ADMIN_UNIT.search(answer_text):
+        pattern = rf"\b{re.escape(answer_text)} (?:{'|'.join(units)})\b"
+    else:
+        return answer_text
+    found = {m.group(0) for t in passages for m in re.finditer(pattern, t)}
+    return found.pop() if len(found) == 1 else answer_text
+
+
+def gather_evidence(question: str, notes: Notes, tools) -> None:
+    """Spend leftover searches (they cost no LLM tokens) on queries that re-find the hop-1 paragraph, giving
+    pick_citations more candidates. Runs once the answer is fixed, so these results never reach a prompt."""
+    if not notes.bridge:
+        return
+    try:
+        for query in (f"{notes.bridge} {question}", notes.step1):
+            left = tools.budget_left()
+            if left["search_calls"] == 0 or left["seconds"] < 5:
+                return
+            if query and query not in notes.queries:
+                notes.queries.append(query)
+                notes.add(tools.search(query, k=SEARCH_K))
+    except BudgetExhausted:
+        pass
+
+
 def answer(question: str, notes: Notes, tools) -> dict:
     """Reuse the answer should_stop found, otherwise make a final best-guess call; cite one paragraph per hop.
     A refusal always scores 0, so it is replaced by the bridge entity, which is sometimes right."""
@@ -256,6 +300,9 @@ def answer(question: str, notes: Notes, tools) -> dict:
     )
     if is_unknown(final):
         final = notes.bridge or notes.top_title()
+    else:
+        final = complete_answer(final, question, notes)
+    gather_evidence(question, notes, tools)
     return {"answer": final, "citations": pick_citations(notes, final, question)}
 
 
