@@ -14,6 +14,23 @@
 <!-- Agent row = v4 (leaderboard, Nov 9); replace with the final version's numbers. First iterative version (v1):
 EM 0.3100, F1 0.4110, evF1 0.5617, S 0.4411, 2.35 searches, 2.66 LLM calls; identical on the live leaderboard. -->
 
+<!-- Log for the final write-up (Nov 10).
+Leaderboard (300): v6 0.4776; v7 0.4856 (echo retry); v9 0.5002 (EM 0.3933, F1 0.4744, evF1 0.6033, 3.96 / 2.82 calls).
+v9 = every answer call reasons first ("which passage answers, what does it say", <= 3 sentences) and ends with
+"Answer: ...". Changes 40/100 answers (10 better, 12 worse locally; +0.015 S on 300). Its failure mode: with
+reasoning, the model notices MuSiQue's composition slips (Erin Stewart's New Britain, CT vs the island of New
+Britain) and refuses even the best-guess call: 18/40 guess calls refused (v7: 13/39).
+v10 = guess rule says a near match counts and never to finish with "unknown": first 100 questions S 0.4809 -> 0.5219
+(answer F1 0.456 -> 0.506), 6 answers better, 0 worse; only the guess calls changed. Contrast with v2, where
+"never answer unknown" without reasoning made refusals more frequent.
+Did not help (first 100 questions, same cached evidence):
+ * reasoning line in the decomposition: 15-question pilot, 1 bridge fixed, 3 broken (step 1 drifts or over-thinks).
+ * gated bridge re-check (first attempt "unknown" -> search step 1, answer it alone, replace the bridge): S 0.5219 ->
+   0.5118. Step-1 answers are over-specific ("Madison, Wisconsin" for "Wisconsin") or drift ("Onionhead").
+ * passage-free own-knowledge call when the final guess still refuses: 1 of 16 gets partial credit (4B model).
+ * citing passages the reasoning names: no gain (only 85 of 138 named ids are gold). -->
+
+
 ## 2. Design
 
 **Why one search is not enough.** A BM25 analysis of the dev set (no LLM) showed that the question alone
