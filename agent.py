@@ -12,6 +12,10 @@ Strategy (every question is two-hop: question -> bridge entity -> answer):
     LLM        try to answer; the prompt allows "unknown", which is the signal to keep searching
     search 3   bridge entity + the original question, then answer again (best guess allowed this time)
 
+Every answer call reasons briefly first and ends with an "Answer:" line. A bridge that no passage of search 1
+names was guessed by the LLM and is almost always wrong: the first step is then searched on its own and
+answered (one LLM call) before the second hop.
+
 A year or bare place name is completed from the passages when that is unambiguous ("1979" -> "October 15,
 1979"). Citations are picked without the LLM: the paragraph that names the bridge entity (hop 1) and the one
 that contains the answer (hop 2). Leftover searches widen the candidates once the answer is fixed.
@@ -44,6 +48,8 @@ class Notes:
         self.step1 = ""   # the first hop as a standalone question
         self.step2 = ""   # the second hop as a standalone question, with the bridge filled in
         self.answer = ""  # an answer found by should_stop, reused by answer()
+        self.guessed = False    # no passage of the first search names the bridge: the LLM guessed it
+        self.rechecked = False  # the bridge was re-checked by answering step 1 on its own
         self.last_context = ""  # the passages shown in the latest LLM prompt
         self.slowest_llm = 0.0  # seconds taken by the slowest LLM call so far
 
@@ -168,18 +174,22 @@ STEP_LINE = re.compile(r"^\s*(step 1|entity|step 2)\s*:\s*(.+?)\s*$", re.I | re.
 
 
 def follow_ups(question: str, notes: Notes) -> list[str]:
-    """Second-hop queries not tried yet, best first: the bridge with the standalone second step, then the
-    bridge with the original question (which also re-finds the hop-1 paragraph)."""
-    candidates = [f"{notes.bridge} {notes.step2}" if notes.step2 else "", f"{notes.bridge} {question}"]
+    """Queries not tried yet, best first: if the LLM guessed the bridge, the first step on its own (to
+    re-check it); then the bridge with the standalone second step; then the bridge with the original question
+    (which also re-finds the hop-1 paragraph)."""
+    candidates = [notes.step1 if notes.guessed and not notes.rechecked else "",
+                  f"{notes.bridge} {notes.step2}" if notes.step2 else "", f"{notes.bridge} {question}"]
     return [q for q in candidates if q.strip() and q not in notes.queries]
 
 
 def next_query(question: str, notes: Notes, tools) -> str:
     """After the first search, ask the LLM for the bridge entity and the second step; then work through the
-    second-hop queries in follow_ups()."""
+    queries in follow_ups()."""
     if not notes.bridge:
         steps = {k.lower(): v for k, v in STEP_LINE.findall(ask(tools, DECOMPOSE_PROMPT, notes, 96, question=question))}
-        notes.bridge = clean_answer(steps.get("entity", "")) or notes.top_title()
+        entity = clean_answer(steps.get("entity", ""))
+        notes.guessed = is_unknown(entity) or not any(mentions(p, entity) for p in notes.results[0])
+        notes.bridge = notes.top_title() if is_unknown(entity) else entity
         notes.step1, notes.step2 = steps.get("step 1", ""), steps.get("step 2", "")
         notes.thoughts.append(f"{notes.step1 or 'Step 1'} -> {notes.bridge}")
     return follow_ups(question, notes)[0]
@@ -188,15 +198,32 @@ def next_query(question: str, notes: Notes, tools) -> str:
 # ======================================================================================================
 # (b) should_stop
 # ======================================================================================================
+def recheck_bridge(notes: Notes, tools) -> None:
+    """Hop 1 again for a guessed bridge (almost always wrong): the step-1 question, just searched on its own,
+    is answered over all passages so far. A different short answer replaces the bridge, also inside step 2."""
+    notes.rechecked = True
+    found = final_answer(ask(tools, ANSWER_PROMPT, notes, ANSWER_TOKENS, question=notes.step1, rule=UNKNOWN_RULE,
+                             hint=""))
+    if is_unknown(found) or len(found.split()) > 8 or same_name(found, notes.bridge):
+        return
+    notes.step2 = notes.step2.replace(notes.bridge, found) if notes.bridge in notes.step2 else ""
+    notes.bridge = found
+    notes.thoughts.append(f"{notes.step1} -> {found}")
+
+
 def should_stop(question: str, notes: Notes, tools) -> bool:
     """Stop when the budget is nearly gone, when the LLM can answer from the passages (the answer is kept for
-    answer()), or when there is no new query left to try."""
+    answer()), or when there is no new query left to try. Right after the step-1 search, re-check the bridge
+    instead of answering."""
     left = tools.budget_left()
     # 3 LLM calls = this answer attempt + next_query (if needed) + the final answer.
     if left["search_calls"] == 0 or left["llm_calls"] < 3 or left["seconds"] < MIN_SECONDS:
         return True
     if not notes.bridge:
         return False  # every question is two-hop: always look for the bridge entity first
+    if notes.queries[-1] == notes.step1 and not notes.rechecked:
+        recheck_bridge(notes, tools)
+        return not follow_ups(question, notes)
     attempt = attempt_answer(question, notes, tools, UNKNOWN_RULE)
     if not is_unknown(attempt):
         notes.answer = attempt

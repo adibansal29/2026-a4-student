@@ -85,6 +85,23 @@ def main():
     results.append(check("search 3 = bridge + question", tools.queries[2] == f"James Cameron {QUESTION}"))
     results.append(check("refusal replaced by bridge", out["answer"] == "James Cameron"))
 
+    if hasattr(agent, "recheck_bridge"):  # a bridge no passage names is re-checked with a step-1 search
+        guessed = "Step 1: Who directed Titanic?\nEntity: Steven Spielberg\nStep 2: Who is the spouse of Steven Spielberg?"
+        tools = ScriptedTools([guessed, "Answer: James Cameron", "Answer: Suzy Amis"])
+        out = agent.run(QUESTION, tools)
+        results.append(check("guessed bridge: step 1 searched, then replaced also in step 2",
+                             tools.queries[1:3] == ["Who directed Titanic?", "James Cameron Who is the spouse of James Cameron?"]
+                             and "Question: Who directed Titanic?" in tools.prompts[1] and out["answer"] == "Suzy Amis"))
+        refused = "Step 1: Who directed Titanic?\nEntity: None\nStep 2: Who is the spouse of the director?"
+        tools = ScriptedTools([refused, "Answer: James Cameron", "Answer: Suzy Amis"])
+        out = agent.run(QUESTION, tools)
+        results.append(check("refused bridge: re-checked, bridge + question searched",
+                             tools.queries[2] == f"James Cameron {QUESTION}" and out["answer"] == "Suzy Amis"))
+        tools = ScriptedTools([guessed, "unknown", "unknown", "unknown", "Steven Spielberg"])
+        out = agent.run(QUESTION, tools)
+        results.append(check("guessed bridge kept when step 1 stays unknown", tools.queries[2] ==
+                             "Steven Spielberg Who is the spouse of Steven Spielberg?" and len(tools.prompts) <= 6))
+
     tools = ScriptedTools([DECOMPOSITION, "Suzy Amis"], too_long_first=True)
     out = agent.run(QUESTION, tools)
     results.append(check("PromptTooLong retried", out["answer"] == "Suzy Amis"))
@@ -130,15 +147,6 @@ def main():
     out = agent.run(QUESTION, tools)
     results.append(check("almost out of time: no LLM call, well-formed output",
                          not tools.prompts and isinstance(out["answer"], str) and out["answer"]))
-
-    if hasattr(agent.Notes(), "rechecked"):
-        bad = "Step 1: Who directed Titanic?\nEntity: Titanic\nStep 2: Who is the spouse of Titanic?"
-        tools = ScriptedTools([bad, DECOMPOSITION, "Suzy Amis"])
-        out = agent.run(QUESTION, tools)
-        results.append(check("suspicious bridge: step 1 searched", tools.queries[1] == "Who directed Titanic?"))
-        results.append(check("suspicious bridge: feedback in 2nd decomposition", 'is not "Titanic"' in tools.prompts[1]))
-        results.append(check("suspicious bridge: recovers", out["answer"] == "Suzy Amis"
-                             and tools.queries[2] == "James Cameron Who is the spouse of James Cameron?"))
     print("ALL PASSED" if all(results) else "SOME CHECKS FAILED")
     sys.exit(0 if all(results) else 1)
 
