@@ -78,11 +78,22 @@ def main():
     out = agent.run(QUESTION, tools)
     results.append(check("search budget respected", out["answer"] == "Suzy Amis" and len(tools.queries) <= 3))
 
-    tools = ScriptedTools([DECOMPOSITION, "unknown", "unknown", "None"])
-    out = agent.run(QUESTION, tools)
-    results.append(check("three searches when unknown", len(tools.prompts) == 4
-                         and len(tools.queries) == (4 if evidence else 3)))
-    results.append(check("search 3 = bridge + question", tools.queries[2] == f"James Cameron {QUESTION}"))
+    if hasattr(agent, "rewrite_query"):  # after a failed step-2 search the LLM writes its own query
+        tools = ScriptedTools([DECOMPOSITION, "unknown", '"James Cameron wife married"', "unknown", "None"])
+        out = agent.run(QUESTION, tools)
+        results.append(check("unknown: LLM query, then bridge + question", len(tools.prompts) == 5
+                             and tools.queries[2:4] == ["James Cameron wife married", f"James Cameron {QUESTION}"]
+                             and agent.GUESS_RULE in tools.prompts[-1]))
+        tools = ScriptedTools([DECOMPOSITION, "unknown", "unknown", "unknown", "None"])
+        out = agent.run(QUESTION, tools)
+        results.append(check("unusable LLM query: bridge + question instead",
+                             tools.queries[2] == f"James Cameron {QUESTION}"))
+    else:
+        tools = ScriptedTools([DECOMPOSITION, "unknown", "unknown", "None"])
+        out = agent.run(QUESTION, tools)
+        results.append(check("three searches when unknown", len(tools.prompts) == 4
+                             and len(tools.queries) == (4 if evidence else 3)))
+        results.append(check("search 3 = bridge + question", tools.queries[2] == f"James Cameron {QUESTION}"))
     results.append(check("refusal replaced by bridge", out["answer"] == "James Cameron"))
 
     if hasattr(agent, "recheck_bridge"):  # a bridge no passage names is re-checked with a step-1 search
@@ -146,6 +157,12 @@ def main():
         results.append(check("name completed with the unit the question asks for",
                              agent.complete_answer("Lake", "In what county is Painesville?", notes) == "Lake County"
                              and agent.complete_answer("Lake", "In what city is Painesville?", notes) == "Lake"))
+
+    if hasattr(agent, "DIGIT_DASH"):
+        tools = ScriptedTools([DECOMPOSITION, "Answer: 1931\u20131934"])
+        out = agent.run(QUESTION, tools)
+        results.append(check("number range: dash replaced by a space", out["answer"] == "1931 1934"
+                             and agent.DIGIT_DASH.sub(" ", "Jean-Paul 6th-century") == "Jean-Paul 6th-century"))
 
     tools = ScriptedTools([], server_down=True)
     out = agent.run(QUESTION, tools)

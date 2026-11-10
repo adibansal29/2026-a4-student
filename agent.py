@@ -10,7 +10,9 @@ Strategy (every question is two-hop: question -> bridge entity -> answer):
     LLM        decompose: name the bridge entity and write the second hop as a standalone question
     search 2   bridge entity + standalone second hop (the best hop-2 query once search 1 has found hop 1)
     LLM        try to answer; the prompt allows "unknown", which is the signal to keep searching
-    search 3   bridge entity + the original question, then answer again (best guess allowed this time)
+    LLM        write a new keyword query for what is still missing (the question words have been tried)
+    search 3   that query, then answer again (unknown still allowed)
+    search 4   bridge entity + the original question, then a best-guess answer
 
 Every answer call reasons briefly first and ends with an "Answer:" line. A bridge that no passage of search 1
 names was guessed by the LLM and is almost always wrong: the first step is then searched on its own and
@@ -50,6 +52,7 @@ class Notes:
         self.answer = ""  # an answer found by should_stop, reused by answer()
         self.guessed = False    # no passage of the first search names the bridge: the LLM guessed it
         self.rechecked = False  # the bridge was re-checked by answering step 1 on its own
+        self.rewritten = False  # the LLM already wrote its own search query
         self.last_context = ""  # the passages shown in the latest LLM prompt
         self.slowest_llm = 0.0  # seconds taken by the slowest LLM call so far
 
@@ -172,6 +175,13 @@ Reply in exactly the format of the example (Step 1, Entity, Step 2) and nothing 
 
 STEP_LINE = re.compile(r"^\s*(step 1|entity|step 2)\s*:\s*(.+?)\s*$", re.I | re.M)
 
+QUERY_PROMPT = """We search Wikipedia paragraphs with keyword (BM25) search to answer a question.
+Question: {question}
+Known so far: {thought}
+These searches did not find the answer: {tried}
+Write one new search query of at most 10 words, using words a paragraph containing the answer would likely use. Reply with the query only."""
+QUERY_TOKENS = 32
+
 
 def follow_ups(question: str, notes: Notes) -> list[str]:
     """Queries not tried yet, best first: if the LLM guessed the bridge, the first step on its own (to
@@ -182,9 +192,28 @@ def follow_ups(question: str, notes: Notes) -> list[str]:
     return [q for q in candidates if q.strip() and q not in notes.queries]
 
 
+def rewrite_query(question: str, notes: Notes, tools) -> str:
+    """One short LLM call (no passages): a fresh keyword query for the missing hop, or "" on failure."""
+    notes.rewritten = True
+    if tools.budget_left()["seconds"] < 1.5 * notes.slowest_llm + 3:
+        return ""
+    prompt = QUERY_PROMPT.format(question=question, thought=notes.thoughts[-1],
+                                 tried="; ".join(f'"{q}"' for q in notes.queries))
+    start = time.monotonic()
+    try:
+        reply = tools.llm(prompt, max_tokens=QUERY_TOKENS)
+    except (PromptTooLong, LLMError):
+        return ""
+    finally:
+        notes.slowest_llm = max(notes.slowest_llm, time.monotonic() - start)
+    lines = [line.strip().strip("\"'*") for line in reply.strip().split("\n") if line.strip()]
+    return lines[0] if lines else ""
+
+
 def next_query(question: str, notes: Notes, tools) -> str:
     """After the first search, ask the LLM for the bridge entity and the second step; then work through the
-    queries in follow_ups()."""
+    queries in follow_ups(). Once the bridge + step-2 search has failed, the LLM's own query comes first: the
+    question's words have been searched twice already."""
     if not notes.bridge:
         steps = {k.lower(): v for k, v in STEP_LINE.findall(ask(tools, DECOMPOSE_PROMPT, notes, 96, question=question))}
         entity = clean_answer(steps.get("entity", ""))
@@ -192,7 +221,13 @@ def next_query(question: str, notes: Notes, tools) -> str:
         notes.bridge = notes.top_title() if is_unknown(entity) else entity
         notes.step1, notes.step2 = steps.get("step 1", ""), steps.get("step 2", "")
         notes.thoughts.append(f"{notes.step1 or 'Step 1'} -> {notes.bridge}")
-    return follow_ups(question, notes)[0]
+    queries = follow_ups(question, notes)
+    if (not notes.rewritten and notes.step2 and f"{notes.bridge} {notes.step2}" in notes.queries
+            and tools.budget_left()["llm_calls"] >= 3):
+        query = rewrite_query(question, notes, tools)
+        if not is_unknown(query) and query not in notes.queries:
+            return query
+    return queries[0]
 
 
 # ======================================================================================================
@@ -308,6 +343,9 @@ def pick_citations(notes: Notes, answer_text: str, question: str) -> list[str]:
 
 MONTH = r"(?:January|February|March|April|May|June|July|August|September|October|November|December)"
 ADMIN_UNIT = re.compile(r"\b(county|parish|district|province|township)\b", re.I)
+# The scorer deletes ASCII punctuation ("2-5" -> "25") and keeps other dashes, while gold ranges are spaced
+# ("18 - 20", "August 2 -- 5"), so a dash between two numbers becomes a space.
+DIGIT_DASH = re.compile(r"(?<=\d)\s*[-\u2010-\u2015\u2212]+\s*(?=\d)")
 
 
 def complete_answer(answer_text: str, question: str, notes: Notes) -> str:
@@ -365,7 +403,7 @@ def answer(question: str, notes: Notes, tools) -> dict:
     if is_unknown(final):
         final = notes.bridge or notes.top_title()
     else:
-        final = complete_answer(final, question, notes)
+        final = DIGIT_DASH.sub(" ", complete_answer(final, question, notes))
     gather_evidence(question, notes, tools)
     return {"answer": final, "citations": pick_citations(notes, final, question)}
 
