@@ -102,6 +102,15 @@ def main():
         results.append(check("guessed bridge kept when step 1 stays unknown", tools.queries[2] ==
                              "Steven Spielberg Who is the spouse of Steven Spielberg?" and len(tools.prompts) <= 6))
 
+    if hasattr(agent, "NUMBER_HINT"):  # a date/number question answered with a name is asked once more
+        tools = ScriptedTools([DECOMPOSITION, "Answer: Suzy Amis", "Answer: 2000"])
+        out = agent.run("When did the director of Titanic marry?", tools)
+        results.append(check("date question answered with a name: asked again", out["answer"] == "2000"
+                             and agent.NUMBER_HINT in tools.prompts[-1]))
+        tools = ScriptedTools([DECOMPOSITION, "Answer: Suzy Amis", "Answer: Suzy Amis"])
+        out = agent.run("When did the director of Titanic marry?", tools)
+        results.append(check("date question: a retry without a number is dropped", out["answer"] == "Suzy Amis"))
+
     tools = ScriptedTools([DECOMPOSITION, "Suzy Amis"], too_long_first=True)
     out = agent.run(QUESTION, tools)
     results.append(check("PromptTooLong retried", out["answer"] == "Suzy Amis"))

@@ -251,6 +251,10 @@ GUESS_RULE = (" The question was written from passages like these, so a near mat
 ANSWER_LINE = re.compile(r"answer\W*?:\W*(.+)", re.I)
 ANSWER_TOKENS = 256  # room for the short reasoning before the answer line
 NOT_BRIDGE = '\nThe answer is a fact about {bridge}, so it is not "{bridge}" itself.'
+NUMBER_HINT = "\nThe question asks for a date or a number, so the answer must be one (for example a year), not a name."
+ASKS_NUMBER = re.compile(r"\bwhen (did|was|were|is|are|does|do|has|had)\b|\b(what|which) year\b|\bhow (many|old)\b", re.I)
+NUMBER = re.compile(r"\d|\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|hundred|thousand|"
+                    r"million|billion|century|centuries)\b", re.I)
 
 
 def hint(notes: Notes) -> str:
@@ -347,11 +351,16 @@ def answer(question: str, notes: Notes, tools) -> dict:
 
     An answer that is just the bridge entity is almost always wrong (the answer is a fact about the bridge),
     so the LLM is asked once more over the same passages, and its reply is kept only if it is a real, different
-    answer. A refusal always scores 0, so it is replaced by the bridge entity, which is sometimes right."""
+    answer. The same goes for a question asking for a date or number whose answer has none. A refusal always
+    scores 0, so it is replaced by the bridge entity, which is sometimes right."""
     final = notes.answer or attempt_answer(question, notes, tools, GUESS_RULE)
     if is_bridge(final, notes) and tools.budget_left()["llm_calls"] > 0:
         retry = attempt_answer(question, notes, tools, GUESS_RULE, NOT_BRIDGE.format(bridge=notes.bridge))
         if not is_unknown(retry) and not is_bridge(retry, notes):
+            final = retry
+    if ASKS_NUMBER.search(question) and not NUMBER.search(final) and tools.budget_left()["llm_calls"] > 0:
+        retry = attempt_answer(question, notes, tools, GUESS_RULE, NUMBER_HINT)
+        if NUMBER.search(retry):
             final = retry
     if is_unknown(final):
         final = notes.bridge or notes.top_title()
