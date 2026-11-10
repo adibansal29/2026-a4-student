@@ -90,10 +90,11 @@ def main():
     if hasattr(agent, "rewrite_query"):  # after a failed step-2 search the LLM writes its own query
         tools = ScriptedTools([DECOMPOSITION, "unknown", '"James Cameron wife married"', "unknown", "None"])
         out = agent.run(QUESTION, tools)
-        results.append(check("unknown: LLM query, then bridge + question", len(tools.prompts) == 5
+        forced = int(hasattr(agent, "FORCE_PROMPT"))  # a refused guess gets one call without reasoning
+        results.append(check("unknown: LLM query, then bridge + question", len(tools.prompts) == 5 + forced
                              and tools.queries[2 + names:4 + names] == ["James Cameron wife married",
                                                                          f"James Cameron {QUESTION}"]
-                             and agent.GUESS_RULE in tools.prompts[-1]))
+                             and agent.GUESS_RULE in tools.prompts[4]))
         tools = ScriptedTools([DECOMPOSITION, "unknown", "unknown", "unknown", "None"])
         out = agent.run(QUESTION, tools)
         results.append(check("unusable LLM query: bridge + question instead",
@@ -105,6 +106,15 @@ def main():
                              and len(tools.queries) == (4 if evidence else 3)))
         results.append(check("search 3 = bridge + question", tools.queries[2] == f"James Cameron {QUESTION}"))
     results.append(check("refusal replaced by bridge", out["answer"] == "James Cameron"))
+    if hasattr(agent, "FORCE_PROMPT"):
+        tools = ScriptedTools([DECOMPOSITION, "unknown", "James Cameron wife married", "unknown", "None", "Suzy Amis"])
+        out = agent.run(QUESTION, tools)
+        results.append(check("refused guess: answer without reasoning kept", out["answer"] == "Suzy Amis"
+                             and "with no explanation" in tools.prompts[-1]))
+        tools = ScriptedTools([DECOMPOSITION, "Titanic", "Suzy Amis"])
+        out = agent.run(QUESTION, tools)
+        results.append(check("answer named in the question: asked again", out["answer"] == "Suzy Amis"
+                             and 'not "Titanic"' in tools.prompts[-1]))
 
     if hasattr(agent, "recheck_bridge"):  # a bridge no passage names is re-checked with a step-1 search
         guessed = "Step 1: Who directed Titanic?\nEntity: Steven Spielberg\nStep 2: Who is the spouse of Steven Spielberg?"

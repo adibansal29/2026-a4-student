@@ -309,6 +309,16 @@ GUESS_RULE = (" The question was written from passages like these, so a near mat
 ANSWER_LINE = re.compile(r"answer\W*?:\W*(.+)", re.I)
 ANSWER_TOKENS = 256  # room for the short reasoning before the answer line
 NOT_BRIDGE = '\nThe answer is a fact about {bridge}, so it is not "{bridge}" itself.'
+NOT_ECHO = '\nThe answer is not "{echo}": the question already names it.'
+FORCE_PROMPT = """Answer the question using the passages below.
+
+Passages:
+{passages}
+{hint}
+Question: {question}
+
+The passages may not state the answer exactly; give the most likely answer from them anyway. Reply with only the short answer (a name, place, date or number), with no explanation."""
+FORCE_TOKENS = 32
 NUMBER_HINT = "\nThe question asks for a date or a number, so the answer must be one (for example a year), not a name."
 ASKS_NUMBER = re.compile(r"\bwhen (did|was|were|is|are|does|do|has|had)\b|\b(what|which) year\b|\bhow (many|old)\b", re.I)
 NUMBER = re.compile(r"\d|\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|hundred|thousand|"
@@ -321,6 +331,12 @@ def hint(notes: Notes) -> str:
 
 def is_bridge(answer_text: str, notes: Notes) -> bool:
     return bool(notes.bridge) and core(answer_text) == core(notes.bridge)
+
+
+def echoes(answer_text: str, question: str, notes: Notes) -> bool:
+    """An answer that is the bridge or something the question names is almost always wrong: the answer is a
+    new fact about the bridge (no dev answer is named in its question)."""
+    return is_bridge(answer_text, notes) or mentions_name(question, answer_text)
 
 
 def final_answer(reply: str) -> str:
@@ -410,19 +426,26 @@ def gather_evidence(question: str, notes: Notes, tools) -> None:
 def answer(question: str, notes: Notes, tools) -> dict:
     """Reuse the answer should_stop found, otherwise make a final best-guess call; cite one paragraph per hop.
 
-    An answer that is just the bridge entity is almost always wrong (the answer is a fact about the bridge),
-    so the LLM is asked once more over the same passages, and its reply is kept only if it is a real, different
-    answer. The same goes for a question asking for a date or number whose answer has none. A refusal always
-    scores 0, so it is replaced by the bridge entity, which is sometimes right."""
+    An answer that is just the bridge entity, or something the question already names, is almost always wrong
+    (the answer is a new fact about the bridge), so the LLM is asked once more over the same passages, and its
+    reply is kept only if it is a real, different answer. The same goes for a question asking for a date or
+    number whose answer has none. Reasoning first makes the LLM strict, so a refusal gets one last call that
+    asks for the most likely answer without reasoning. A refusal scores 0, so one that remains is replaced by
+    the bridge entity, which is sometimes right."""
     final = notes.answer or attempt_answer(question, notes, tools, GUESS_RULE)
-    if is_bridge(final, notes) and tools.budget_left()["llm_calls"] > 0:
-        retry = attempt_answer(question, notes, tools, GUESS_RULE, NOT_BRIDGE.format(bridge=notes.bridge))
-        if not is_unknown(retry) and not is_bridge(retry, notes):
+    if echoes(final, question, notes) and tools.budget_left()["llm_calls"] > 0:
+        extra = NOT_BRIDGE.format(bridge=notes.bridge) if is_bridge(final, notes) else NOT_ECHO.format(echo=final)
+        retry = attempt_answer(question, notes, tools, GUESS_RULE, extra)
+        if not is_unknown(retry) and not echoes(retry, question, notes):
             final = retry
     if ASKS_NUMBER.search(question) and not NUMBER.search(final) and tools.budget_left()["llm_calls"] > 0:
         retry = attempt_answer(question, notes, tools, GUESS_RULE, NUMBER_HINT)
         if NUMBER.search(retry):
             final = retry
+    if is_unknown(final) and tools.budget_left()["llm_calls"] > 0:
+        forced = final_answer(ask(tools, FORCE_PROMPT, notes, FORCE_TOKENS, question=question, hint=hint(notes)))
+        if not is_unknown(forced) and not echoes(forced, question, notes):
+            final = forced
     if is_unknown(final):
         final = notes.bridge or notes.top_title()
     else:
