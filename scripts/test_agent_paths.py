@@ -143,6 +143,14 @@ def main():
         results.append(check("guessed bridge kept when step 1 stays unknown", tools.queries[2 + names] ==
                              "Steven Spielberg Who is the spouse of Steven Spielberg?" and len(tools.prompts) <= 6))
 
+    if hasattr(agent, "REGION_BRIDGE"):  # "the state where ..." cuts a "Place, Region" bridge to the region
+        region = ("Step 1: Where was Titanic filmed?\nEntity: Rosarito, Baja California\n"
+                  "Step 2: Who is the governor of Rosarito, Baja California?")
+        tools = ScriptedTools([region, "unknown", "unknown", "unknown", "Jaime Bonilla"])
+        agent.run("Who is the governor of the state where Titanic was filmed?", tools)
+        results.append(check("region question: bridge cut to its last part, also in step 2",
+                             "Baja California Who is the governor of Baja California?" in tools.queries))
+
     if hasattr(agent, "NUMBER_HINT"):  # a date/number question answered with a name is asked once more
         tools = ScriptedTools([DECOMPOSITION, "Answer: Suzy Amis", "Answer: 2000"])
         out = agent.run("When did the director of Titanic marry?", tools)

@@ -178,6 +178,8 @@ Question: {question}
 Reply in exactly the format of the example (Step 1, Entity, Step 2) and nothing else."""
 
 STEP_LINE = re.compile(r"^\s*(step 1|entity|step 2)\s*:\s*(.+?)\s*$", re.I | re.M)
+# "the state where X is located" asks for a state: an entity like "Spearfish, South Dakota" is cut to its last part.
+REGION_BRIDGE = re.compile(r"\bthe (state|country|province)\b", re.I)
 
 QUERY_PROMPT = """We search Wikipedia paragraphs with keyword (BM25) search to answer a question.
 Question: {question}
@@ -240,9 +242,13 @@ def next_query(question: str, notes: Notes, tools) -> str:
         steps = {k.lower(): v for k, v in STEP_LINE.findall(ask(tools, DECOMPOSE_PROMPT, notes, 96, hop1=True,
                                                                 question=question))}
         entity = clean_answer(steps.get("entity", ""))
+        step2 = steps.get("step 2", "")
+        if "," in entity and REGION_BRIDGE.search(question):
+            region = entity.rsplit(",", 1)[1].strip()
+            step2, entity = step2.replace(entity, region), region
         notes.guessed = is_unknown(entity) or not any(mentions(p, entity) for res in notes.results for p in res)
         notes.bridge = notes.top_title() if is_unknown(entity) else entity
-        notes.step1, notes.step2 = steps.get("step 1", ""), steps.get("step 2", "")
+        notes.step1, notes.step2 = steps.get("step 1", ""), step2
         notes.thoughts.append(f"{notes.step1 or 'Step 1'} -> {notes.bridge}")
     queries = follow_ups(question, notes)
     left = tools.budget_left()
