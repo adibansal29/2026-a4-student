@@ -64,7 +64,15 @@ v18 = an answer named in the question is re-asked like a bridge answer; a refuse
     without reasoning ("the most likely answer"): S 0.5522 -> 0.5610 on all 300 (5 better, 1 worse, 34 new calls).
     Most forced calls still refuse: the hop-2 paragraph was never retrieved.
  * a bridge answer in should_stop -> keep searching instead of stopping: 0.5610 -> 0.5586 (loses partial
-   answers such as 'CNBC' -> 'NBC'; the wrong ones stay wrong). -->
+   answers such as 'CNBC' -> 'NBC'; the wrong ones stay wrong).
+Leaderboard (300): v18 0.5563 (EM 0.4367, F1 0.5333, evF1 0.6483, 4.43 / 3.34 calls), rank 4 on Nov 12.
+ * relation words added to the bridge + step-2 search (BM25 replay): hop 2 found +5 / -3 of 300.
+ * v20 = after an unknown first attempt, search step 1 and re-answer it (bridge re-check): 0.5610 -> 0.5348.
+   6 bridges fixed (no F1 gained), 5 broken; most of the loss (-8.3 F1) is in questions whose bridge did not
+   change: the extra call and search displace the later steps the final guess relies on (as in v15).
+ * v21 = 9,000 instead of 6,000 characters of passages for the final answer calls (hop 2 in the last prompt
+   200 -> 212 of 300): 0.5610 -> 0.5474. Extra passages distract the 4B model ('Samuel Maoz' -> 'Jacques
+   Audiard'). Prompts use ~1,570 tokens (median) of the 3,000 allowed. -->
 
 
 ## 2. Design
