@@ -77,7 +77,22 @@ Leaderboard (300): v18 0.5563 (EM 0.4367, F1 0.5333, evF1 0.6483, 4.43 / 3.34 ca
    prompt within +-3 of 200; the rank-interleaved context is already as good.
 v22 = an answer from should_stop is accepted only if a shown passage names both it and the bridge; otherwise it is
     kept as a fallback and the search goes on (a later answer replaces it only if grounded): S 0.5610 -> 0.5671
-    (8 answers changed: 3 better, 1 worse; first answers: grounded F1 0.735, not grounded ~0.43). -->
+    (8 answers changed: 3 better, 1 worse; first answers: grounded F1 0.735, not grounded ~0.43).
+Leaderboard (300): v22 0.5694 (EM 0.45, F1 0.5497, evF1 0.6483, 4.52 / 3.68 calls), rank 1 on Nov 12.
+Overfitting check, local S on q0-99 / q100-199 / q200-299 (q200-299 untouched until v17):
+    v17 0.5917 / 0.5509 / 0.5140; v18 0.6007 / 0.5554 / 0.5270; v22 0.5985 / 0.5757 / 0.5270.
+v23 = "the state / country / province" in the question cuts a "Place, Region" bridge to the region, also in
+    step 2 ("Spearfish, South Dakota" -> "South Dakota"; 9 of 10 such dev bridges have the region as the gold):
+    0.5995 / 0.5877 / 0.5270 (5 answers changed, none worse).
+v25 = a 1-2 digit answer the shown passages only spell out ("13" for "thirteen") is spelled out: 1 answer, +1 F1.
+v26 = a date/number question still refused goes straight to the forced call, told a date or number is wanted
+    (the number retry with reasoning refused again in 9 of 12): 0.6035 / 0.5877 / 0.5350; all 300: 0.5754.
+Did not help (Nov 12):
+ * a bridge the question names treated as guessed (step-1 re-check), v24: 2 right answers broken, none fixed.
+ * an answer equal to the bridge's head ('Albuquerque' for 'Albuquerque, New Mexico') re-asked: 3 cases, 2 partial.
+ * citing passages the answer's reasoning names (score bonus): +2.5 evidence-F1 points of 300 at best.
+ * wrong-bridge signal "no passage naming the bridge is titled after / names the question's words": 12 right,
+   13 wrong; hop-1 cut by the decomposition's context limit: 2 of 300. -->
 
 
 ## 2. Design
