@@ -398,6 +398,8 @@ def pick_citations(notes: Notes, answer_text: str, question: str) -> list[str]:
 
 MONTH = r"(?:January|February|March|April|May|June|July|August|September|October|November|December)"
 ADMIN_UNIT = re.compile(r"\b(county|parish|district|province|township)\b", re.I)
+NUMBER_WORDS = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
+                "seventeen eighteen nineteen twenty").split()
 # The scorer deletes ASCII punctuation ("2-5" -> "25") and keeps other dashes, while gold ranges are spaced
 # ("18 - 20", "August 2 -- 5"), so a dash between two numbers becomes a space.
 DIGIT_DASH = re.compile(r"(?<=\d)\s*[-\u2010-\u2015\u2212]+\s*(?=\d)")
@@ -407,9 +409,14 @@ def complete_answer(answer_text: str, question: str, notes: Notes) -> str:
     """The LLM often shortens what the passage says ("1979" for "October 15, 1979", "Walworth" for "Walworth
     County"), which costs F1. Restore the passage's form when it is unambiguous: a bare year becomes the one
     full date with that year in the passages naming the bridge (unless the question asks for a year), and a
-    short name gains the County/Parish/... suffix the question asks for."""
+    short name gains the County/Parish/... suffix the question asks for, and a small number the passages only
+    spell out ("13" for "thirteen") is spelled out too."""
     passages = notes.last_context.split("\n\n")
     units = {u.title() for u in ADMIN_UNIT.findall(question)}
+    if re.fullmatch(r"\d{1,2}", answer_text) and int(answer_text) < len(NUMBER_WORDS):
+        word, digits = NUMBER_WORDS[int(answer_text)], rf"(?<![\d.,]){answer_text}(?![\d]|[.,]\d)"
+        spelled = any(re.search(rf"\b{word}\b", t, re.I) for t in passages)
+        return word if spelled and not any(re.search(digits, t) for t in passages) else answer_text
     if re.fullmatch(r"\d{4}", answer_text) and not re.search(r"\byears?\b", question, re.I):
         year = answer_text
         pattern = rf"\b(?:\d{{1,2}} {MONTH},? {year}|{MONTH} \d{{1,2}},? {year}|{MONTH},? {year})\b"

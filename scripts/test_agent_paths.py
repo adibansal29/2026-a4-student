@@ -151,6 +151,13 @@ def main():
         results.append(check("region question: bridge cut to its last part, also in step 2",
                              "Baja California Who is the governor of Baja California?" in tools.queries))
 
+    if hasattr(agent, "NUMBER_WORDS"):  # a number the passages only spell out is spelled out
+        notes = agent.Notes()
+        notes.last_context = "[P1] Van Halen: Van Halen has had thirteen No. 1 hits since 1978."
+        results.append(check("number spelled out as in the passages",
+                             agent.complete_answer("13", "How many hits?", notes) == "thirteen"
+                             and agent.complete_answer("1", "How many hits?", notes) == "1"))
+
     if hasattr(agent, "NUMBER_HINT"):  # a date/number question answered with a name is asked once more
         tools = ScriptedTools([DECOMPOSITION, "Answer: Suzy Amis", "Answer: 2000"])
         out = agent.run("When did the director of Titanic marry?", tools)
