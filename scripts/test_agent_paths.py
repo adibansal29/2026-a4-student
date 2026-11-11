@@ -163,6 +163,13 @@ def main():
         out = agent.run("When did the director of Titanic marry?", tools)
         results.append(check("date question answered with a name: asked again", out["answer"] == "2000"
                              and agent.NUMBER_HINT in tools.prompts[-1]))
+        if hasattr(agent, "FORCE_PROMPT"):
+            tools = ScriptedTools([DECOMPOSITION])
+            agent.run("When did the director of Titanic marry?", tools)
+            results.append(check("date question still unknown: one forced call with the number hint",
+                                 sum(agent.NUMBER_HINT in p for p in tools.prompts) == 1
+                                 and agent.NUMBER_HINT in tools.prompts[-1]
+                                 and tools.prompts[-1].rstrip().endswith("no explanation.")))
         tools = ScriptedTools([DECOMPOSITION, "Answer: Suzy Amis", "Answer: Suzy Amis"])
         out = agent.run("When did the director of Titanic marry?", tools)
         results.append(check("date question: a retry without a number is dropped", out["answer"] == "Suzy Amis"))

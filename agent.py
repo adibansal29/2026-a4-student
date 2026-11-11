@@ -453,9 +453,9 @@ def answer(question: str, notes: Notes, tools) -> dict:
     An answer that is just the bridge entity, or something the question already names, is almost always wrong
     (the answer is a new fact about the bridge), so the LLM is asked once more over the same passages, and its
     reply is kept only if it is a real, different answer. The same goes for a question asking for a date or
-    number whose answer has none. Reasoning first makes the LLM strict, so a refusal gets one last call that
-    asks for the most likely answer without reasoning. A refusal scores 0, so one that remains is replaced by
-    the bridge entity, which is sometimes right."""
+    number answered with a name. Reasoning first makes the LLM strict, so a refusal gets one last call that
+    asks for the most likely answer (a date or number, if the question wants one) without reasoning. A refusal
+    scores 0, so one that remains is replaced by the bridge entity, which is sometimes right."""
     final = notes.answer or attempt_answer(question, notes, tools, GUESS_RULE)
     if notes.fallback and not notes.answer and (is_unknown(final) or not grounded(final, notes)):
         final = notes.fallback
@@ -464,12 +464,14 @@ def answer(question: str, notes: Notes, tools) -> dict:
         retry = attempt_answer(question, notes, tools, GUESS_RULE, extra)
         if not is_unknown(retry) and not echoes(retry, question, notes):
             final = retry
-    if ASKS_NUMBER.search(question) and not NUMBER.search(final) and tools.budget_left()["llm_calls"] > 0:
+    number_hint = NUMBER_HINT if ASKS_NUMBER.search(question) else ""
+    if number_hint and not is_unknown(final) and not NUMBER.search(final) and tools.budget_left()["llm_calls"] > 0:
         retry = attempt_answer(question, notes, tools, GUESS_RULE, NUMBER_HINT)
         if NUMBER.search(retry):
             final = retry
     if is_unknown(final) and tools.budget_left()["llm_calls"] > 0:
-        forced = final_answer(ask(tools, FORCE_PROMPT, notes, FORCE_TOKENS, question=question, hint=hint(notes)))
+        forced = final_answer(ask(tools, FORCE_PROMPT, notes, FORCE_TOKENS, question=question,
+                                  hint=hint(notes) + number_hint))
         if not is_unknown(forced) and not echoes(forced, question, notes):
             final = forced
     if is_unknown(final):
