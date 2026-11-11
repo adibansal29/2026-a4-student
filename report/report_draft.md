@@ -72,7 +72,12 @@ Leaderboard (300): v18 0.5563 (EM 0.4367, F1 0.5333, evF1 0.6483, 4.43 / 3.34 ca
    change: the extra call and search displace the later steps the final guess relies on (as in v15).
  * v21 = 9,000 instead of 6,000 characters of passages for the final answer calls (hop 2 in the last prompt
    200 -> 212 of 300): 0.5610 -> 0.5474. Extra passages distract the 4B model ('Samuel Maoz' -> 'Jacques
-   Audiard'). Prompts use ~1,570 tokens (median) of the 3,000 allowed. -->
+   Audiard'). Prompts use ~1,570 tokens (median) of the 3,000 allowed.
+ * passages naming the bridge first, or ranked by step-2 word overlap (BM25 replay, same budget): hop 2 in the
+   prompt within +-3 of 200; the rank-interleaved context is already as good.
+v22 = an answer from should_stop is accepted only if a shown passage names both it and the bridge; otherwise it is
+    kept as a fallback and the search goes on (a later answer replaces it only if grounded): S 0.5610 -> 0.5671
+    (8 answers changed: 3 better, 1 worse; first answers: grounded F1 0.735, not grounded ~0.43). -->
 
 
 ## 2. Design
