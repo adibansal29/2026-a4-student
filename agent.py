@@ -51,6 +51,7 @@ class Notes:
         self.step1 = ""   # the first hop as a standalone question
         self.step2 = ""   # the second hop as a standalone question, with the bridge filled in
         self.answer = ""  # an answer found by should_stop, reused by answer()
+        self.fallback = ""  # an earlier answer no shown passage ties to the bridge, kept if nothing better turns up
         self.guessed = False    # no passage of the first search names the bridge: the LLM guessed it
         self.rechecked = False  # the bridge was re-checked by answering step 1 on its own
         self.rewritten = False  # the LLM already wrote its own search query
@@ -272,7 +273,8 @@ def recheck_bridge(notes: Notes, tools) -> None:
 def should_stop(question: str, notes: Notes, tools) -> bool:
     """Stop when the budget is nearly gone, when the LLM can answer from the passages (the answer is kept for
     answer()), or when there is no new query left to try. Right after the step-1 search, re-check the bridge
-    instead of answering."""
+    instead of answering. An answer no shown passage ties to the bridge (often from the LLM's memory or an
+    unrelated passage) is only kept as a fallback, and the search goes on."""
     left = tools.budget_left()
     # 3 LLM calls = this answer attempt + next_query (if needed) + the final answer.
     if left["search_calls"] == 0 or left["llm_calls"] < 3 or left["seconds"] < MIN_SECONDS:
@@ -284,8 +286,10 @@ def should_stop(question: str, notes: Notes, tools) -> bool:
         return not follow_ups(question, notes)
     attempt = attempt_answer(question, notes, tools, UNKNOWN_RULE)
     if not is_unknown(attempt):
-        notes.answer = attempt
-        return True
+        if grounded(attempt, notes):
+            notes.answer = attempt
+            return True
+        notes.fallback = notes.fallback or attempt
     return not follow_ups(question, notes)
 
 
@@ -331,6 +335,12 @@ def hint(notes: Notes) -> str:
 
 def is_bridge(answer_text: str, notes: Notes) -> bool:
     return bool(notes.bridge) and core(answer_text) == core(notes.bridge)
+
+
+def grounded(answer_text: str, notes: Notes) -> bool:
+    """True if a passage of the latest prompt names both the answer and the bridge entity."""
+    return any(mentions_name(p, answer_text) and mentions_name(p, notes.bridge)
+               for p in notes.last_context.split("\n\n"))
 
 
 def echoes(answer_text: str, question: str, notes: Notes) -> bool:
@@ -424,7 +434,8 @@ def gather_evidence(question: str, notes: Notes, tools) -> None:
 
 
 def answer(question: str, notes: Notes, tools) -> dict:
-    """Reuse the answer should_stop found, otherwise make a final best-guess call; cite one paragraph per hop.
+    """Reuse the answer should_stop found, otherwise make a final best-guess call (an earlier fallback answer
+    wins over a guess no passage ties to the bridge); cite one paragraph per hop.
 
     An answer that is just the bridge entity, or something the question already names, is almost always wrong
     (the answer is a new fact about the bridge), so the LLM is asked once more over the same passages, and its
@@ -433,6 +444,8 @@ def answer(question: str, notes: Notes, tools) -> dict:
     asks for the most likely answer without reasoning. A refusal scores 0, so one that remains is replaced by
     the bridge entity, which is sometimes right."""
     final = notes.answer or attempt_answer(question, notes, tools, GUESS_RULE)
+    if notes.fallback and not notes.answer and (is_unknown(final) or not grounded(final, notes)):
+        final = notes.fallback
     if echoes(final, question, notes) and tools.budget_left()["llm_calls"] > 0:
         extra = NOT_BRIDGE.format(bridge=notes.bridge) if is_bridge(final, notes) else NOT_ECHO.format(echo=final)
         retry = attempt_answer(question, notes, tools, GUESS_RULE, extra)
@@ -473,5 +486,5 @@ def run(question: str, tools) -> dict:
         return answer(question, notes, tools)
     except BudgetExhausted:
         # No LLM calls left: fall back as answer() does (rarely right, but scores > 0).
-        return {"answer": notes.answer or notes.bridge or notes.top_title(),
+        return {"answer": notes.answer or notes.fallback or notes.bridge or notes.top_title(),
                 "citations": pick_citations(notes, notes.answer, question)}

@@ -116,6 +116,15 @@ def main():
         results.append(check("answer named in the question: asked again", out["answer"] == "Suzy Amis"
                              and 'not "Titanic"' in tools.prompts[-1]))
 
+    if hasattr(agent, "grounded"):  # an answer no passage ties to the bridge is only a fallback
+        tools = ScriptedTools([DECOMPOSITION, "Kate Winslet", "James Cameron wife", "Suzy Amis"])
+        out = agent.run(QUESTION, tools)
+        results.append(check("ungrounded answer: search goes on, grounded answer kept",
+                             out["answer"] == "Suzy Amis" and tools.queries[2] == "James Cameron wife"))
+        tools = ScriptedTools([DECOMPOSITION, "Kate Winslet", "James Cameron wife", "unknown", "unknown"])
+        out = agent.run(QUESTION, tools)
+        results.append(check("ungrounded answer kept when nothing better turns up", out["answer"] == "Kate Winslet"))
+
     if hasattr(agent, "recheck_bridge"):  # a bridge no passage names is re-checked with a step-1 search
         guessed = "Step 1: Who directed Titanic?\nEntity: Steven Spielberg\nStep 2: Who is the spouse of Steven Spielberg?"
         tools = ScriptedTools([guessed, "Answer: James Cameron", "Answer: Suzy Amis"])
