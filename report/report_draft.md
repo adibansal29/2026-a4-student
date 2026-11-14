@@ -107,7 +107,18 @@ Did not help (Nov 14):
  * BM25 here has no stemming: adding inflections to the follow-up queries finds hop 2 -7; dropping question
    words finds it +7 / -0 (BM25 replay) but end to end (v28) S 0.5754 -> 0.5631 (reading accuracy with hop 2
    shown 0.733 -> 0.712: the reshuffled passages distract more).
- * LLM-picked hop-1 citation (step-1 question): 6 better, 18 worse; the title heuristic is already good. -->
+ * LLM-picked hop-1 citation (step-1 question): 6 better, 18 worse; the title heuristic is already good.
+Leaderboard (300): v29 0.5757 (EM 0.45, F1 0.5530, evF1 0.6667 - best evidence F1 on the board, 4.51 / 4.00 calls).
+v29 loss map (300): bridge right + hop 2 shown 174 q (F1 0.737, 45.8 lost), bridge right + hop 2 not shown 54
+    (0.353, 34.9), bridge wrong 72 (52.4). Zero-F1 answers 112; partial credit loses only 21 F1 in total.
+Did not help (Nov 14, evening):
+ * decomposition that first copies the question's phrase for the entity ("the birthplace of Lou Yun"): bridges
+   5 fixed, 8 broken of 100 (the 4B model copies the example's phrase).
+ * rewrite-query instruction as keywords + synonyms: hop 2 newly found 10 vs 13 of 136; as the start of the
+   sentence stating the answer: 15 vs 13 (noise).
+ * citing a same-article sibling of the hop-2 pick third (the corpus has near-duplicate paragraphs): -0.3.
+ * dropping answer words the question contains: -7.7 F1. Hyphens: gold uses both "6th-century" and "warm - summer".
+ * an always-on step-1 search: finds the missing hop-1 paragraph for 8 of the 30 wrong bridges that lacked it. -->
 
 
 ## 2. Design
