@@ -122,7 +122,10 @@ Did not help (Nov 14, evening):
  * order vote: the 151 answers that stopped the search re-asked with the passages reversed: 125 agree, 12 refuse,
    14 differ (either side right as often: override -0.23 F1; override when B is grounded -0.23, when more
    passages name B -2.07). Agreement does flag reliability (A right 78% when agreeing, ~40% otherwise), but
-   the other 149 questions have no LLM calls to spare for a vote. -->
+   the other 149 questions have no LLM calls to spare for a vote.
+ * v30 = that agreement as a stop gate (an answer that changes or turns "unknown" with the passages reversed
+   is only a fallback, and the search goes on): 0.5997 / 0.5887 / 0.5433, all 300 0.5787 -> 0.5772; 5 answers
+   changed (2 better, 3 worse). The continued search mostly ends at the same answer. -->
 
 
 ## 2. Design
