@@ -369,25 +369,69 @@ def attempt_answer(question: str, notes: Notes, tools, rule: str, extra_hint: st
                             hint=hint(notes) + extra_hint))
 
 
+CITE_PROMPT = """Question: {question}
+Answer: {answer}
+
+Which passage below states this answer to the question? Reply with the passage id only, for example [P000000].
+
+{passages}"""
+CITE_TOKENS = 16
+CITE_CANDIDATES = 10
+CITE_CHARS = 700  # per candidate passage: ten fit well inside the prompt limit
+
+
 def unique(passages: list[Passage]) -> list[Passage]:
     seen = set()
     return [p for p in passages if not (p.doc_id in seen or seen.add(p.doc_id))]
 
 
-def pick_citations(notes: Notes, answer_text: str, question: str) -> list[str]:
-    """Cite one paragraph per hop: the best-scoring pair of passages from two different articles.
+def hop2_ranking(notes: Notes, answer_text: str) -> list[tuple[int, Passage]]:
+    """(score, passage) for every hop-2 citation candidate, bridge searches first. Hop 2 contains the answer,
+    usually names the bridge too, and is often titled after the bridge or the answer."""
+    first = notes.results[0] if notes.results else []
+    later = [p for res in notes.results[1:] for p in res]
+    return [(3 * mentions(p, answer_text) + mentions(p, notes.bridge)
+             + 2 * (same_name(p.title, notes.bridge) or same_name(p.title, answer_text)), p)
+            for p in unique(later + first)]
 
-    Hop 1 names the bridge entity and is usually titled after something in the question. Hop 2 contains the
-    answer, usually names the bridge too, and is often titled after the bridge or the answer. Ties go to the
+
+def choose_hop2(question: str, answer_text: str, notes: Notes, tools) -> str:
+    """When several passages name the answer, one short LLM call picks the one that states it as the answer to
+    the standalone second step (easier to check than the full question); its doc id, or "" if none."""
+    ranked = [(s, -j, p) for j, (s, p) in enumerate(hop2_ranking(notes, answer_text)) if mentions(p, answer_text)]
+    candidates = [p for *_, p in sorted(ranked, key=lambda t: t[:2], reverse=True)][:CITE_CANDIDATES]
+    left = tools.budget_left()
+    if len(candidates) < 2 or left["llm_calls"] == 0 or left["seconds"] < 1.5 * notes.slowest_llm + 3:
+        return ""
+    passages = "\n\n".join(f"[{p.doc_id}] {p.title}: {p.text[:CITE_CHARS]}" for p in candidates)
+    start = time.monotonic()
+    try:
+        reply = tools.llm(CITE_PROMPT.format(question=notes.step2 or question, answer=answer_text,
+                                             passages=passages), max_tokens=CITE_TOKENS)
+    except (PromptTooLong, LLMError, BudgetExhausted):
+        return ""
+    finally:
+        notes.slowest_llm = max(notes.slowest_llm, time.monotonic() - start)
+    named = [(reply.find(p.doc_id), p.doc_id) for p in candidates if p.doc_id in reply]
+    return min(named)[1] if named else ""
+
+
+def pick_citations(notes: Notes, answer_text: str, question: str, hop2: str = "") -> list[str]:
+    """Cite one paragraph per hop: the best-scoring pair of passages from two different articles (hop 2 is
+    the passage choose_hop2 picked, if any).
+
+    Hop 1 names the bridge entity and is usually titled after something in the question. Ties go to the
     better-ranked passages (first search for hop 1, the bridge searches for hop 2)."""
     first = notes.results[0] if notes.results else []
     later = [p for res in notes.results[1:] for p in res]
-    pool1, pool2 = unique(first + later), unique(later + first)
+    pool1 = unique(first + later)
     in_first = {p.doc_id for p in first}
     score1 = [2 * mentions(p, notes.bridge) + 2 * mentions_name(question, p.title) + (p.doc_id in in_first)
               for p in pool1]
-    score2 = [3 * mentions(p, answer_text) + mentions(p, notes.bridge)
-              + 2 * (same_name(p.title, notes.bridge) or same_name(p.title, answer_text)) for p in pool2]
+    ranking = hop2_ranking(notes, answer_text)
+    if hop2:
+        ranking = [(s, p) for s, p in ranking if p.doc_id == hop2]
+    score2, pool2 = [s for s, _ in ranking], [p for _, p in ranking]
     pairs = [(score1[i] + score2[j], -(i + j), p1, p2)
              for i, p1 in enumerate(pool1) for j, p2 in enumerate(pool2) if core(p1.title) != core(p2.title)]
     if not pairs:
@@ -479,7 +523,8 @@ def answer(question: str, notes: Notes, tools) -> dict:
     else:
         final = DIGIT_DASH.sub(" ", complete_answer(final, question, notes))
     gather_evidence(question, notes, tools)
-    return {"answer": final, "citations": pick_citations(notes, final, question)}
+    hop2 = choose_hop2(question, final, notes, tools)
+    return {"answer": final, "citations": pick_citations(notes, final, question, hop2)}
 
 
 # ======================================================================================================

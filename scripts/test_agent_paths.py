@@ -5,6 +5,7 @@
 
 import importlib.util
 import os
+import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -29,7 +30,7 @@ class ScriptedTools:
         self.too_long_first = too_long_first
         self.max_llm, self.max_search = max_llm, max_search
         self.server_down, self.seconds = server_down, seconds
-        self.queries, self.prompts = [], []
+        self.queries, self.prompts, self.cites = [], [], []
 
     def search(self, query, k=5):
         if len(self.queries) >= self.max_search:
@@ -43,16 +44,19 @@ class ScriptedTools:
         if self.too_long_first:
             self.too_long_first = False
             raise PromptTooLong("too long")
-        if len(self.prompts) >= self.max_llm:
+        if len(self.prompts) + len(self.cites) >= self.max_llm:
             raise BudgetExhausted("llm")
+        if "Which passage below states this answer" in prompt:  # citation pick: counted, answers the last id
+            self.cites.append(prompt)
+            return f"[{re.findall(r'^\[(P\w+)\]', prompt, re.M)[-1]}]"
         self.prompts.append(prompt)
         if self.server_down:
             raise LLMError("server error")
         return self.outputs.pop(0) if self.outputs else "unknown"
 
     def budget_left(self):
-        return {"search_calls": self.max_search - len(self.queries), "llm_calls": self.max_llm - len(self.prompts),
-                "seconds": self.seconds}
+        return {"search_calls": self.max_search - len(self.queries),
+                "llm_calls": self.max_llm - len(self.prompts) - len(self.cites), "seconds": self.seconds}
 
 
 def check(name, cond):
@@ -72,6 +76,11 @@ def main():
                          and len(tools.queries) == (4 if evidence else 2)))
     results.append(check("bridge + step 2 searched next",
                          tools.queries[1 + names] == "James Cameron Who is the spouse of James Cameron?"))
+    if hasattr(agent, "choose_hop2"):  # several passages name the answer: the LLM picks hop 2 (here the last)
+        picked = re.findall(r"^\[(P\w+)\]", tools.cites[0], re.M)[-1] if tools.cites else ""
+        results.append(check("citation pick: one call over the step-2 question, picked passage cited",
+                             len(tools.cites) == 1 and "Question: Who is the spouse of James Cameron?" in tools.cites[0]
+                             and out["citations"][-1] == picked))
     if evidence:
         results.append(check("leftover searches = bridge + question, step 1",
                              tools.queries[2 + names:] == [f"James Cameron {QUESTION}", "Who directed Titanic?"]))
