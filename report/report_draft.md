@@ -118,7 +118,11 @@ Did not help (Nov 14, evening):
    sentence stating the answer: 15 vs 13 (noise).
  * citing a same-article sibling of the hop-2 pick third (the corpus has near-duplicate paragraphs): -0.3.
  * dropping answer words the question contains: -7.7 F1. Hyphens: gold uses both "6th-century" and "warm - summer".
- * an always-on step-1 search: finds the missing hop-1 paragraph for 8 of the 30 wrong bridges that lacked it. -->
+ * an always-on step-1 search: finds the missing hop-1 paragraph for 8 of the 30 wrong bridges that lacked it.
+ * order vote: the 151 answers that stopped the search re-asked with the passages reversed: 125 agree, 12 refuse,
+   14 differ (either side right as often: override -0.23 F1; override when B is grounded -0.23, when more
+   passages name B -2.07). Agreement does flag reliability (A right 78% when agreeing, ~40% otherwise), but
+   the other 149 questions have no LLM calls to spare for a vote. -->
 
 
 ## 2. Design
