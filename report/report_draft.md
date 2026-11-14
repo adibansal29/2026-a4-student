@@ -125,7 +125,11 @@ Did not help (Nov 14, evening):
    the other 149 questions have no LLM calls to spare for a vote.
  * v30 = that agreement as a stop gate (an answer that changes or turns "unknown" with the passages reversed
    is only a fallback, and the search goes on): 0.5997 / 0.5887 / 0.5433, all 300 0.5787 -> 0.5772; 5 answers
-   changed (2 better, 3 worse). The continued search mostly ends at the same answer. -->
+   changed (2 better, 3 worse). The continued search mostly ends at the same answer.
+ * v31 = a bridge the question names -> decomposition asked once more ("the entity is not X"); a bare decade
+   answer ("1970s") only a fallback: 0.5999 / 0.5887 / 0.5410 (v29 0.6065 / 0.5887 / 0.5410). The re-asked
+   decompositions fixed none of the echoed bridges' answers and broke one ('Frances Bavier' -> 'Bea Smith');
+   the decade answers stayed after the extra searches. -->
 
 
 ## 2. Design
