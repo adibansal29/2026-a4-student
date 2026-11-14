@@ -166,6 +166,22 @@ def main():
         results.append(check("number spelled out as in the passages",
                              agent.complete_answer("13", "How many hits?", notes) == "thirteen"
                              and agent.complete_answer("1", "How many hits?", notes) == "1"))
+        notes.last_context = ("[P1] Capitol: The capitol was built between 1931 and 1934.\n\n"
+                              "[P2] Law: Buyers must be 21 or older.")
+        results.append(check("year completed to the unique range in the passages",
+                             agent.complete_answer("1931", "When was the capitol built?", notes)
+                             == "between 1931 and 1934"))
+        results.append(check("age completed to the threshold in the passages",
+                             agent.complete_answer("21", "How old must a buyer be?", notes) == "21 or older"))
+        results.append(check("population ranking reduced to its ordinal",
+                             agent.complete_answer("34th-most populous", "What is its population ranking?", notes)
+                             == "34th"))
+        notes.add([Passage("P1", "Television network",
+                           "The American Broadcasting Company (ABC) is a television network.")])
+        results.append(check("acronym expanded only from an explicit passage definition",
+                             agent.complete_answer("ABC", "Which broadcaster?", notes)
+                             == "The American Broadcasting Company"
+                             and agent.complete_answer("BBC", "Which broadcaster?", notes) == "BBC"))
 
     if hasattr(agent, "NUMBER_HINT"):  # a date/number question answered with a name is asked once more
         tools = ScriptedTools([DECOMPOSITION, "Answer: Suzy Amis", "Answer: 2000"])

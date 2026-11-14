@@ -129,7 +129,18 @@ Did not help (Nov 14, evening):
  * v31 = a bridge the question names -> decomposition asked once more ("the entity is not X"); a bare decade
    answer ("1970s") only a fallback: 0.5999 / 0.5887 / 0.5410 (v29 0.6065 / 0.5887 / 0.5410). The re-asked
    decompositions fixed none of the echoed bridges' answers and broke one ('Frances Bavier' -> 'Bea Smith');
-   the decade answers stayed after the extra searches. -->
+   the decade answers stayed after the extra searches.
+Full handout/harness audit (Nov 15): no extra tool, scoring or budget affordance was overlooked. A pre-answer
+   LLM passage selector picked the exact hop-2 gold paragraph 131 of 192 times when it was shown, but answering
+   from only that paragraph changed 93 answers (29 better, 64 worse; -32.8 F1): equivalent/distractor paragraphs
+   and single-passage refusals dominate. A focused re-read of passages named in the model's reasoning was also
+   negative (-31 to -35 F1). Qwen /no_think on the 41 forced calls: 1 better, 1 worse, net -0.43 F1.
+v32 = deterministic answer completion from retrieved evidence: population-ranking answers keep only the ordinal;
+   a bare year gains its unique range; a "how old" answer gains its unique "or older" threshold. Exactly 4 dev
+   answers change, all better: +2.6 answer-F1 points; 0.6193 / 0.5967 / 0.5410, all 300 0.5857.
+v33 = additionally expand an all-caps acronym only from an explicit "Full Name (ACRONYM)" definition in a
+   retrieved passage: ABC -> American Broadcasting Company (+1 F1); CSIC/FBI expansions score identically via
+   aliases. No regressions: 0.6273 / 0.5967 / 0.5410; all 300 0.5883. -->
 
 
 ## 2. Design

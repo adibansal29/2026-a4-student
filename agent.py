@@ -447,6 +447,8 @@ NUMBER_WORDS = ("zero one two three four five six seven eight nine ten eleven tw
 # The scorer deletes ASCII punctuation ("2-5" -> "25") and keeps other dashes, while gold ranges are spaced
 # ("18 - 20", "August 2 -- 5"), so a dash between two numbers becomes a space.
 DIGIT_DASH = re.compile(r"(?<=\d)\s*[-\u2010-\u2015\u2212]+\s*(?=\d)")
+ORDINAL = re.compile(r"\b\d+(?:st|nd|rd|th)\b", re.I)
+ACRONYM = re.compile(r"[A-Z][A-Z.&]{1,7}")
 
 
 def complete_answer(answer_text: str, question: str, notes: Notes) -> str:
@@ -454,15 +456,41 @@ def complete_answer(answer_text: str, question: str, notes: Notes) -> str:
     County"), which costs F1. Restore the passage's form when it is unambiguous: a bare year becomes the one
     full date with that year in the passages naming the bridge (unless the question asks for a year), and a
     short name gains the County/Parish/... suffix the question asks for, and a small number the passages only
-    spell out ("13" for "thirteen") is spelled out too."""
+    spell out ("13" for "thirteen") is spelled out too. Likewise, retain a unique year range or age threshold
+    stated in the passages, reduce a population-ranking answer to its ordinal, and expand an acronym only
+    when a retrieved passage explicitly defines "Full Name (ACRONYM)"."""
     passages = notes.last_context.split("\n\n")
     units = {u.title() for u in ADMIN_UNIT.findall(question)}
+    if ACRONYM.fullmatch(answer_text):
+        word = r"[A-Z][A-Za-z&.-]*"
+        pattern = rf"\b({word}(?:\s+(?:of|the|and|for|{word})){{1,8}})\s*\(\s*{re.escape(answer_text)}\s*\)"
+        all_passages = [p.title + " " + p.text for p in notes.passages.values()]
+        found = {m.group(1).strip() for t in all_passages for m in re.finditer(pattern, t)}
+        if len(found) == 1:
+            return found.pop()
+    if re.search(r"\b(rank|ranking)\b", question, re.I):
+        ordinal = ORDINAL.search(answer_text)
+        if ordinal:
+            return ordinal.group(0)
+    if re.search(r"\bhow old\b", question, re.I) and re.fullmatch(r"\d{1,3}", answer_text):
+        pattern = rf"\b{answer_text}\s+(?:or|and)\s+(?:older|over)\b"
+        found = {m.group(0) for t in passages for m in re.finditer(pattern, t, re.I)}
+        if len(found) == 1:
+            return found.pop()
     if re.fullmatch(r"\d{1,2}", answer_text) and int(answer_text) < len(NUMBER_WORDS):
         word, digits = NUMBER_WORDS[int(answer_text)], rf"(?<![\d.,]){answer_text}(?![\d]|[.,]\d)"
         spelled = any(re.search(rf"\b{word}\b", t, re.I) for t in passages)
         return word if spelled and not any(re.search(digits, t) for t in passages) else answer_text
     if re.fullmatch(r"\d{4}", answer_text) and not re.search(r"\byears?\b", question, re.I):
         year = answer_text
+        ranges = [
+            rf"\bbetween\s+{year}\s+and\s+\d{{4}}\b",
+            rf"\bfrom\s+{year}\s+to\s+\d{{4}}\b",
+            rf"\b{year}\s+(?:to|[-\u2010-\u2015])\s+\d{{2,4}}\b",
+        ]
+        found = {m.group(0) for t in passages for pattern in ranges for m in re.finditer(pattern, t, re.I)}
+        if len(found) == 1:
+            return found.pop()
         pattern = rf"\b(?:\d{{1,2}} {MONTH},? {year}|{MONTH} \d{{1,2}},? {year}|{MONTH},? {year})\b"
         passages = [t for t in passages if mentions_name(t, notes.bridge)] or passages
     elif units and 0 < len(answer_text.split()) <= 3 and not ADMIN_UNIT.search(answer_text):
