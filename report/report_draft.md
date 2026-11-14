@@ -92,7 +92,22 @@ Did not help (Nov 12):
  * an answer equal to the bridge's head ('Albuquerque' for 'Albuquerque, New Mexico') re-asked: 3 cases, 2 partial.
  * citing passages the answer's reasoning names (score bonus): +2.5 evidence-F1 points of 300 at best.
  * wrong-bridge signal "no passage naming the bridge is titled after / names the question's words": 12 right,
-   13 wrong; hop-1 cut by the decomposition's context limit: 2 of 300. -->
+   13 wrong; hop-1 cut by the decomposition's context limit: 2 of 300.
+Leaderboard (300): v26 0.5724 (EM 0.45, F1 0.5530, evF1 0.65, 4.51 / 3.61 calls), rank 3 on Nov 14 (top two
+    0.5896 and 0.5798 with 5.2-5.5 LLM calls per question).
+v29 = when several retrieved passages name the final answer, one short LLM call (step-2 question + answer, at most
+    ten 700-character candidates) picks the hop-2 citation: answers unchanged, evidence F1 +0.015 / +0.005 / +0.03
+    (hop 2 cited 151 -> 161 of 300 offline; 15 better, 3 worse); all 300: 0.5754 -> 0.5787.
+Did not help (Nov 14):
+ * second opinion (v27): the step-2 question answered on its own agrees with the first answer 135 of 171 times;
+   on the 14 disagreements either side is right as often (override +0.4 F1, majority with a short third
+   call -0.5: the third call sides with the first answer).
+ * query2doc (LLM-written pseudo-passage as hop-2 query): finds hop 2 less often than bridge + step 2
+   (150 vs 171 of 227), and replacing the LLM keyword query with it nets +1 of 136.
+ * BM25 here has no stemming: adding inflections to the follow-up queries finds hop 2 -7; dropping question
+   words finds it +7 / -0 (BM25 replay) but end to end (v28) S 0.5754 -> 0.5631 (reading accuracy with hop 2
+   shown 0.733 -> 0.712: the reshuffled passages distract more).
+ * LLM-picked hop-1 citation (step-1 question): 6 better, 18 worse; the title heuristic is already good. -->
 
 
 ## 2. Design
