@@ -395,6 +395,21 @@ def hop2_ranking(notes: Notes, answer_text: str) -> list[tuple[int, Passage]]:
             for p in unique(later + first)]
 
 
+def citation_excerpt(p: Passage, answer_text: str) -> str:
+    """Keep a candidate's introduction, but if its answer mention is after the 700-character cut, also show
+    a window around that mention. The citation judge cannot pick a passage based on text it never sees."""
+    if len(p.text) <= CITE_CHARS:
+        return p.text
+    variants = [answer_text, re.split(r",\s*", answer_text)[0]]
+    positions = [p.text.lower().find(v.lower()) for v in variants if v]
+    positions = [pos for pos in positions if pos >= 0]
+    if not positions or min(positions) < CITE_CHARS:
+        return p.text[:CITE_CHARS]
+    pos, intro = min(positions), p.text[:180]
+    start = max(0, pos - 180)
+    return intro + " ... " + p.text[start:start + CITE_CHARS - len(intro) - 5]
+
+
 def choose_hop2(question: str, answer_text: str, notes: Notes, tools) -> str:
     """When several passages name the answer, one short LLM call picks the one that states it as the answer to
     the standalone second step (easier to check than the full question); its doc id, or "" if none."""
@@ -403,7 +418,7 @@ def choose_hop2(question: str, answer_text: str, notes: Notes, tools) -> str:
     left = tools.budget_left()
     if len(candidates) < 2 or left["llm_calls"] == 0 or left["seconds"] < 1.5 * notes.slowest_llm + 3:
         return ""
-    passages = "\n\n".join(f"[{p.doc_id}] {p.title}: {p.text[:CITE_CHARS]}" for p in candidates)
+    passages = "\n\n".join(f"[{p.doc_id}] {p.title}: {citation_excerpt(p, answer_text)}" for p in candidates)
     start = time.monotonic()
     try:
         reply = tools.llm(CITE_PROMPT.format(question=notes.step2 or question, answer=answer_text,

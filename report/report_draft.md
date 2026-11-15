@@ -140,7 +140,12 @@ v32 = deterministic answer completion from retrieved evidence: population-rankin
    answers change, all better: +2.6 answer-F1 points; 0.6193 / 0.5967 / 0.5410, all 300 0.5857.
 v33 = additionally expand an all-caps acronym only from an explicit "Full Name (ACRONYM)" definition in a
    retrieved passage: ABC -> American Broadcasting Company (+1 F1); CSIC/FBI expansions score identically via
-   aliases. No regressions: 0.6273 / 0.5967 / 0.5410; all 300 0.5883. -->
+   aliases. No regressions: 0.6273 / 0.5967 / 0.5410; all 300 0.5883.
+Further audit probes: a short verifier for 120 rationales with contrast/multiple numbers was 1 better, 5 worse
+   (-1.61 F1); a forced retry for 26 persistent bridge/question echoes was 3 better, 8 worse (-5.09).
+v34 = citation excerpts retain the article introduction but center the remaining characters around a late answer
+   mention, rather than hiding it after the 700-character cut. Answers unchanged; one extra hop-2 citation, no
+   regressions: 0.6273 / 0.5977 / 0.5410; all 300 0.5887. -->
 
 
 ## 2. Design

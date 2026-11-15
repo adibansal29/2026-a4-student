@@ -81,6 +81,12 @@ def main():
         results.append(check("citation pick: one call over the step-2 question, picked passage cited",
                              len(tools.cites) == 1 and "Question: Who is the spouse of James Cameron?" in tools.cites[0]
                              and out["citations"][-1] == picked))
+        if hasattr(agent, "citation_excerpt"):
+            late = Passage("P", "Example", "Introduction. " + "x" * 800 + " Suzy Amis is the spouse.")
+            excerpt = agent.citation_excerpt(late, "Suzy Amis")
+            results.append(check("citation excerpt keeps the introduction and a late answer mention",
+                                 excerpt.startswith("Introduction.") and "Suzy Amis" in excerpt
+                                 and len(excerpt) <= agent.CITE_CHARS))
     if evidence:
         results.append(check("leftover searches = bridge + question, step 1",
                              tools.queries[2 + names:] == [f"James Cameron {QUESTION}", "Who directed Titanic?"]))
