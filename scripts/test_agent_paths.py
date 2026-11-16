@@ -198,6 +198,10 @@ def main():
                              agent.complete_answer("poorest",
                                                    "How is its record when compared with the world?", notes)
                              == "one of the poorest"))
+        notes.last_context = "[P1] Cabinet: The minister of local government is Hon July Moyo."
+        results.append(check("explicit honorific retained for a passage-stated office holder",
+                             agent.complete_answer("July Moyo", "Who is the minister?", notes) == "Hon July Moyo"
+                             and agent.complete_answer("July Moyo", "Who is the singer?", notes) == "July Moyo"))
 
     if hasattr(agent, "NUMBER_HINT"):  # a date/number question answered with a name is asked once more
         tools = ScriptedTools([DECOMPOSITION, "Answer: Suzy Amis", "Answer: 2000"])
