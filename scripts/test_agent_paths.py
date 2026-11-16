@@ -188,6 +188,16 @@ def main():
                              agent.complete_answer("ABC", "Which broadcaster?", notes)
                              == "The American Broadcasting Company"
                              and agent.complete_answer("BBC", "Which broadcaster?", notes) == "BBC"))
+        notes.last_context = ("[P1] Geology: The canyon began forming about 5 to 6 million years ago.\n\n"
+                              "[P2] Rights: Its human-rights record is one of the poorest worldwide.")
+        results.append(check("approximation retained for a passage-stated time range",
+                             agent.complete_answer("5 to 6 million years ago",
+                                                   "When did the canyon start forming?", notes)
+                             == "about 5 to 6 million years ago"))
+        results.append(check("one-of-the retained for a passage-stated comparative superlative",
+                             agent.complete_answer("poorest",
+                                                   "How is its record when compared with the world?", notes)
+                             == "one of the poorest"))
 
     if hasattr(agent, "NUMBER_HINT"):  # a date/number question answered with a name is asked once more
         tools = ScriptedTools([DECOMPOSITION, "Answer: Suzy Amis", "Answer: 2000"])

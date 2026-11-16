@@ -9,7 +9,7 @@ The following results are on all 300 public development questions.
 | System | Exact match | Answer F1 | Evidence F1 | Score S | Mean searches | Mean LLM calls |
 |---|---:|---:|---:|---:|---:|---:|
 | B1 single-shot baseline | 0.1400 | 0.2110 | 0.3717 | 0.2431 | 1.00 | 1.00 |
-| Final iterative agent | 0.4700 | 0.5683 | 0.6700 | 0.5887 | 4.51 | 3.99 |
+| Final iterative agent | 0.4767 | 0.5703 | 0.6700 | 0.5902 | 4.51 | 3.99 |
 
 ## 2. Design
 
@@ -28,8 +28,8 @@ A supported answer stops the loop and is reused; an answer that is not tied to t
 fallback while retrieval continues. The loop also stops conservatively when searches, LLM calls, or wall-clock
 time are nearly exhausted. For the final answer, the model first identifies the relevant passage and then emits
 one short name, place, date, or number. Refusals receive a final best-guess attempt, while simple deterministic
-rules repair a few unambiguous forms such as written-out small numbers, date ranges, age thresholds, and
-explicitly defined acronyms.
+rules repair a few unambiguous forms such as written-out small numbers, date ranges, age thresholds,
+passage-stated qualifiers, and explicitly defined acronyms.
 
 The evidence output contains one paragraph for each hop. Candidate pairs are scored using bridge and answer
 mentions, article titles, and retrieval order. When several passages contain the answer, a small final LLM call
