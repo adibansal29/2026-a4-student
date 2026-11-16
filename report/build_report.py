@@ -1,4 +1,4 @@
-"""Render report/report_draft.md to report.pdf (repo root, where make_submission.py looks for it).
+"""Render report/report_final.md to report.pdf (repo root, where make_submission.py looks for it).
 
   python report/build_report.py
 
@@ -32,7 +32,7 @@ blockquote { display: none; }
 
 
 def main():
-    with open(os.path.join(HERE, "report_draft.md"), encoding="utf-8") as f:
+    with open(os.path.join(HERE, "report_final.md"), encoding="utf-8") as f:
         body = markdown.markdown(f.read(), extensions=["tables"])
     html_path = os.path.join(HERE, "report.html")
     with open(html_path, "w", encoding="utf-8") as f:
