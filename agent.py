@@ -483,12 +483,6 @@ def complete_answer(answer_text: str, question: str, notes: Notes) -> str:
         found = {m.group(1).strip() for t in all_passages for m in re.finditer(pattern, t)}
         if len(found) == 1:
             return found.pop()
-    if (re.search(r"\bwho\b", question, re.I)
-            and re.search(r"\b(minister|governor|mayor|secretary|president)\b", question, re.I)):
-        pattern = rf"\b(?:Hon\.?|Honourable)\s+{re.escape(answer_text)}\b"
-        found = {m.group(0) for t in passages for m in re.finditer(pattern, t, re.I)}
-        if len(found) == 1:
-            return found.pop()
     time_range = r"\d+(?:\.\d+)?\s+(?:to|[-\u2010-\u2015])\s+\d+(?:\.\d+)?\s+(?:(?:million|billion|thousand)\s+)?years ago"
     if re.search(r"\bwhen\b", question, re.I) and re.fullmatch(time_range, answer_text, re.I):
         pattern = rf"\b(?:about|approximately)\s+{re.escape(answer_text)}\b"

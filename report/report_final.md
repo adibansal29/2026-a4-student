@@ -9,7 +9,7 @@ The following results are on all 300 public development questions.
 | System | Exact match | Answer F1 | Evidence F1 | Score S | Mean searches | Mean LLM calls |
 |---|---:|---:|---:|---:|---:|---:|
 | B1 single-shot baseline | 0.1400 | 0.2110 | 0.3717 | 0.2431 | 1.00 | 1.00 |
-| Final iterative agent | 0.4800 | 0.5709 | 0.6700 | 0.5908 | 4.51 | 3.99 |
+| Final iterative agent | 0.4767 | 0.5703 | 0.6700 | 0.5902 | 4.51 | 3.99 |
 
 ## 2. Design
 
