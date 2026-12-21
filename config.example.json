@@ -1,7 +1,7 @@
 {
-  "llm_base_url": "http://TBD-HOST:8000",
-  "llm_model": "a4-llm",
-  "llm_api_key": "TBD-YOUR-PERSONAL-KEY",
+  "llm_base_url": "http://YOUR_STAFF_HOST:8000",
+  "llm_model": "YOUR_SERVED_MODEL",
+  "llm_api_key": "",
   "token_count": "server",
   "extra_body": {}
 }
